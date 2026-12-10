@@ -1,7 +1,7 @@
 # Paper Story Studio
 
 หน้า UI (Premium Dark Theme) สำหรับสตูดิโอทำคลิปแนวตั้งสไตล์การ์ตูนกระดาษตัด
-สร้างด้วย **React + Vite + TypeScript + Tailwind CSS** — ตอนนี้ใช้ **Mock Data ทั้งหมด** ยังไม่เชื่อม AI / API / ระบบเรนเดอร์จริง
+สร้างด้วย **React + Vite + TypeScript + Tailwind CSS** — Phase 2: AI Director เชื่อม Workers AI แล้ว ส่วน Animation เสียง และเรนเดอร์ยังเป็นตัวอย่าง
 
 ## หน้าทั้งหมด
 
@@ -61,3 +61,22 @@ src/
 - แทน `data/mock.ts` ด้วยการเรียก API
 - แทนตัวจำลองความคืบหน้าใน Render Center ด้วย job จริง
 - เก็บร่างหนังใน backend/DB แทน state ในหน้าเว็บ
+
+## Phase 2 — AI Director
+
+ตั้งค่าก่อนใช้ (ครั้งเดียว):
+
+1. `npx wrangler d1 create paper-story-studio` แล้วใส่ `database_id` ใน `wrangler.toml` (เอา # ออก)
+2. `npx wrangler pages secret put STUDIO_ACCESS_CODE` ใช้รหัสยาวๆ แบบสุ่ม (หรือเพิ่มเป็น Secret ใน Dashboard)
+3. commit และ push
+
+ทดสอบบนเครื่อง: สร้าง `.dev.vars` ใส่ `STUDIO_ACCESS_CODE=...` แล้วรัน `npm run build && npx wrangler pages dev`
+(Workers AI เรียกของจริงแม้รันบนเครื่อง จึงเสีย Neurons)
+
+ทดสอบตรรกะโดยไม่เสีย Neurons: `npx tsx scripts/test-director.ts`
+
+การประหยัด: เรียก AI 1 ครั้งต่อการกด, ไม่ retry, `max_tokens` 6000, จำกัด `DAILY_LIMIT` ครั้ง/วัน (นับแบบ UTC)
+
+Production JSON (`noar.production/1`): `meta`, `characters`, `scenes`, `timeline` (start/end วินาที), `story`
+(ใช้เป็น `story.json` ของ paper-story-pack ได้) และ `plan` (ต้นฉบับที่ใช้แก้ไข)
+เวลาใน timeline เป็นแผน เมื่อมีเสียงพากย์จริงต้องจับเวลาใหม่
