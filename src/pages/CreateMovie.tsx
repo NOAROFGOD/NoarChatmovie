@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Wand2 } from 'lucide-react'
-import { Button, Card, Field, PageHeader, Progress, Segmented, Toggle } from '../components/ui'
+import { Button, Card, Field, PageHeader, Progress, Segmented } from '../components/ui'
 import { generate, toDraft } from '../api'
 import { genres } from '../data/mock'
 import { useDraft } from '../store'
@@ -19,30 +19,17 @@ const musics = [
   { v: 'none', l: 'ไม่ใช้ดนตรี' },
 ]
 
-// คำถามก่อนเขียนบท (คัดจาก STEP 0 เฉพาะข้อที่ระบบทำได้จริง)
-const questions = [
-  { q: 'โหมดเรื่อง', o: ['เล่าเรื่องด้วยตัวละคร', 'ให้ความรู้', 'เล่าเรื่องสลับการ์ดข้อมูล'] },
-  { q: 'แนว / อารมณ์', o: ['ตลก', 'ลึกลับ/สยองขวัญ', 'ดราม่า/ซึ้ง', 'ตื่นเต้น', 'สารคดี'] },
-  { q: 'ผู้ชม', o: ['ทั่วไป', 'เด็ก/นักเรียน', 'วัยทำงาน'] },
-  { q: 'ตัวละคร', o: ['1 ตัว', '2 ตัวคุยกัน', '3 ตัวขึ้นไป'] },
-  { q: 'การจบ', o: ['หักมุม', 'สรุปข้อคิด', 'ค้างคาไว้ตอนต่อไป', 'ชวนคอมเมนต์'] },
-  { q: 'การ์ดข้อมูลบนจอ', o: ['ตัวเลขสำคัญ', 'เช็กลิสต์', 'เปรียบเทียบ', 'ไม่ใช้การ์ด'] },
-  { q: 'น้ำเสียงบท', o: ['กันเอง ภาษาพูด', 'สุภาพ', 'จริงจัง'] },
-]
-
 export default function CreateMovie() {
   const nav = useNavigate()
   const { draft, setDraft } = useDraft()
   const [genre, setGenre] = useState<Genre>(draft.genre)
   const [topic, setTopic] = useState('')
-  const [answers, setAnswers] = useState<Record<string, string>>({})
   const [extra, setExtra] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [voice, setVoice] = useState<'male' | 'female'>(draft.voice)
   const [music, setMusic] = useState(draft.music)
 
-  const [advanced, setAdvanced] = useState(false)
   const [shots, setShots] = useState(0)
   const [secs, setSecs] = useState(0)
   useEffect(() => {
@@ -59,7 +46,7 @@ export default function CreateMovie() {
     setSecs(0)
     try {
       const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand,
-        brief: [...Object.entries(advanced ? answers : {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`), advanced && extra.trim() && `ข้อมูล/ข้อห้าม: ${extra.trim()}`].filter(Boolean).join(' · ') }, setShots)
+        brief: extra.trim() }, setShots)
       setDraft(toDraft(r.id, r.production))
       if (r.warnings.length) console.warn(r.warnings)
       nav('/story')
@@ -95,25 +82,10 @@ export default function CreateMovie() {
           </div>
         </Card>
 
-        <Card className="px-4 py-1">
-          <Toggle label="กำหนดรายละเอียดเอง" hint="ปิดไว้ = ให้ AI เลือก" checked={advanced} onChange={setAdvanced} />
-          {advanced && (
-            <div className="space-y-3 pb-3">
-              <div className="grid grid-cols-2 gap-3">
-                {questions.map(({ q, o }) => (
-                  <Field key={q} label={q}>
-                    <select className="field" aria-label={q} value={answers[q] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q]: e.target.value }))}>
-                      <option value="">AI เลือก</option>
-                      {o.map((v) => <option key={v}>{v}</option>)}
-                    </select>
-                  </Field>
-                ))}
-              </div>
-              <Field label="ข้อเท็จจริง / ชื่อ / สิ่งที่ห้ามมี">
-                <textarea className="field resize-y" rows={2} maxLength={300} value={extra} onChange={(e) => setExtra(e.target.value)} />
-              </Field>
-            </div>
-          )}
+        <Card className="p-4">
+          <Field label="ข้อเท็จจริง / ชื่อ / สิ่งที่ห้ามมี (ไม่บังคับ)">
+            <textarea className="field resize-y" rows={2} maxLength={300} placeholder="AI เลือกโหมด อารมณ์ และตอนจบเอง ใส่เฉพาะข้อมูลที่ต้องการให้ใช้หรือห้ามใช้" value={extra} onChange={(e) => setExtra(e.target.value)} />
+          </Field>
         </Card>
 
         <Button variant="primary" icon={Wand2} className="w-full" disabled={!ready} onClick={submit}>
