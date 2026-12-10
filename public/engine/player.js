@@ -2,7 +2,7 @@
 // อ่าน story.json แล้วจัดฉาก กล้อง ป้าย คำบรรยาย  ช่องต่อกับ scripts อยู่ที่ window.OP
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const buf = canvas(W, H), bx = buf.getContext('2d');
-const FADE = 0.28, CAP_Y = 1435;
+const FADE = 0.2, CAP_Y = 1435;
 let STORY = null, SHOTS = [], CAPS = [], DUR = 0;
 
 // ตำแหน่งบนเวที: x,y = จุดยืน (หรือจุดกลางของของลอย)  u = ความสูงผู้ใหญ่ 1 คน  w = กว้างสุด
@@ -21,7 +21,7 @@ const CAMS = ['drift', 'push', 'pull', 'left', 'right', 'up', 'down', 'still', '
 const ITEM_FX = ['glow', 'aura', 'sparkle', 'shake', 'float', 'spin', 'pulse', 'silhouette', 'ghost', 'dim', 'smoke', 'dust', 'ripples', 'splash', 'fire'];
 const ENTER = ['pop', 'rise', 'left', 'right', 'fade', 'drop'];
 const SOUNDS = ['chime', 'shine', 'whoosh', 'water', 'splash', 'creak', 'snap', 'thud', 'pop', 'bubble', 'chalk', 'thunder', 'boom', 'rumble', 'alarm', 'tick', 'heart', 'drum', 'gong', 'magic', 'riser', 'rocket', 'bird', 'rooster', 'roar', 'laser', 'coin', 'wind', 'fire', 'rain'];
-const SHOT_KEYS = ['say', 'tts', 'bg', 'items', 'keep', 'same', 'view', 'focus', 'cam', 'title', 'label', 'date', 'big', 'card', 'number', 'bars', 'versus', 'timeline', 'map', 'stamp', 'bubble', 'fx', 'sfx', 'fg', 'light', 'cut', 'music', 'pause', 'amb', 'note'];
+const SHOT_KEYS = ['key', 'say', 'tts', 'bg', 'items', 'keep', 'same', 'view', 'focus', 'cam', 'title', 'label', 'date', 'big', 'card', 'number', 'bars', 'versus', 'timeline', 'map', 'stamp', 'bubble', 'fx', 'sfx', 'fg', 'light', 'cut', 'music', 'pause', 'amb', 'note'];
 const ITEM_KEYS = ['m', 'mood', 'pose', 'hold', 'at', 's', 'dx', 'dy', 'flip', 'z', 'in', 'on', 'delay', 'to', 'tag', 'fx', 'alpha', 'talk', 'text', 'level', 'color', 'speed', 'tilt', 'skin', 'shirt', 'pants', 'sash', 'hairColor', 'name', 'rot'];
 const TOP_KEYS = ['title', 'brand', 'music', 'sfx', 'shots', 'cover', 'post', 'voice', 'captionY', 'note', 'amb'];
 
@@ -404,7 +404,11 @@ function captions(c, t) {
   const cap = CAPS.find((x) => t >= x.s && t < x.e); if (!cap) return;
   const k = seg(t, cap.s, cap.s + 0.13), sc = 0.86 + 0.14 * back(k);
   c.save(); c.translate(540, STORY.captionY || CAP_Y); c.scale(sc, sc); c.globalAlpha = seg(t, cap.s, cap.s + 0.07);
-  fitFont(c, cap.text, 68, 950); outlined(c, cap.text, 0, 0, '#fff', '#2a140c', 11); c.restore();
+  fitFont(c, cap.text, 68, 950); outlined(c, cap.text, 0, 0, '#fff', '#2a140c', 11);
+  // คำสำคัญสีเหลือง ทับบนตำแหน่งเดิมในบรรทัด
+  const key = SHOTS[cap.shot] && SHOTS[cap.shot].key, at = key ? cap.text.indexOf(key) : -1;
+  if (at >= 0) { c.textAlign = 'left'; c.fillStyle = '#ffd83c'; c.fillText(key, c.measureText(cap.text.slice(0, at)).width - c.measureText(cap.text).width / 2, 0); }
+  c.restore();
 }
 function brand(c) { if (!STORY.brand) return; c.save(); c.font = FONT(34, 700); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 6; c.strokeStyle = 'rgba(30,12,4,.6)'; c.fillStyle = 'rgba(255,255,255,.88)'; c.strokeText(STORY.brand, 540, 92); c.fillText(STORY.brand, 540, 92); c.restore(); }
 

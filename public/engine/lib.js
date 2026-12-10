@@ -286,17 +286,30 @@ function villager(c, o) {
   if (sit) { vol(c, ell(24, -17, 58, 23), pants, 24, -17, 56); vol(c, ell(-24, -12, 46, 19), pants, -24, -12, 44); foot(74, -8); line(c, [[-20, -26], [14, -10], [60, -18]], shade(pants, -0.35), 4); }
   else {
     const spread = pose === 'pull' ? 30 : 17;
-    limb(c, [[-14, -64], [-spread - step, -10]], legC, o.legColor ? 34 : 28); foot(-spread - step + 8, -7);
-    limb(c, [[14, -64], [spread + step, -10]], legC, o.legColor ? 34 : 28); foot(spread + step + 8, -7);
+    const gait = pose === 'walk' ? t * 9 + seed : pose === 'run' ? t * 14 + seed : null;
+    [[-1, -spread - step], [1, spread + step]].forEach(([side, fx]) => {
+      const up = gait === null ? 0 : Math.max(0, side * Math.cos(gait)) * (pose === 'run' ? 34 : 20);
+      limb(c, [[side * 14, -64], [(side * 14 + fx) / 2 + up * 0.7, -37 - up * 0.5], [fx, -10 - up]], legC, o.legColor ? 34 : 28); foot(fx + 8, -7 - up);
+    });
   }
   c.translate(0, sit + bob);
+  // ลำตัวถ่ายน้ำหนัก / โน้มตอนเดิน
+  const sway = pose === 'walk' ? 0.05 + Math.sin(t * 18 + seed) * 0.015 : pose === 'run' ? 0.16 : Math.sin(t * 1.7 + seed) * 0.035;
+  c.translate(0, -64); c.rotate(sway); c.translate(0, 64);
   if (o.behind) o.behind(c, t);
-  const hands = {
+  let hands = {
     stand: [[-52, -78], [52, -78]], walk: [[-48 + step, -80], [48 - step, -80]], pull: [[74, -112], [92, -104]], wai: [[8, -104], [18, -102]],
     kneel: [[8, -102], [18, -100]], tired: [[-30, -54], [52, -58]], fall: [[-76, -180], [86, -176]], cheer: [[-78, -200], [80, -204]], point: [[-48, -82], [104, -148]], carry: [[36, -96], [66, -96]], calm: [[-6, -84], [20, -82]], halt: [[-54, -84], [112, -188]], cling: [[36, -306], [66, -292]],
     sit: [[-14, -72], [34, -70]], run: [[-58 + step, -96], [58 - step, -96]], wave: [[-52, -78], [96 + Math.sin(t * 8) * 16, -236]],
     think: [[-6, -92], [46, -138]], hold: [[-50, -80], [86, -120]], shock: [[-84, -150], [90, -150]], plead: [[30, -122], [44, -118]],
   }[pose].map(([hx, hy_]) => [hx, hy_ + (child && (pose === 'wai' || pose === 'kneel') ? 24 : 0)]);
+  // ยืนพูด: สลับท่ามืออย่างนุ่มนวลทุก 1.6 วินาที
+  if (pose === 'stand' && !robe) {
+    const G = [[[-52, -78], [52, -78]], [[-54, -82], [90, -148]], [[-88, -132], [88, -132]], [[-50, -80], [46, -134]], [[-92, -150], [54, -86]]];
+    const k = t / 1.6 + seed, n = Math.floor(k), u = Math.min(1, (k - n) / 0.3), e = u * u * (3 - 2 * u);
+    const a = G[(n + G.length - 1) % G.length], b = G[n % G.length];
+    hands = a.map((h, i) => [h[0] + (b[i][0] - h[0]) * e, h[1] + (b[i][1] - h[1]) * e + Math.sin(t * 5 + i * 2) * 5]);
+  }
   const sleeve = (sx, h, dx) => { const mid = [(h[0] + sx) / 2 + dx, (h[1] - 132) / 2 + 14]; limb(c, [[sx, -132], mid, h], skin, 25); if (shirt) limb(c, [[sx, -134], [(sx + mid[0]) / 2, (mid[1] - 134) / 2 + 2], [(sx + mid[0] * 2 + h[0]) / 4, (-134 + mid[1] * 2 + h[1]) / 4]], shirt, 30); if (o.sleeveColor) limb(c, [[sx, -134], mid, h], o.sleeveColor, 31); };
   sleeve(-30, hands[0], -10); hand(c, hands[0][0], hands[0][1], skin, 13);
   // คอ ลำตัว ผ้านุ่ง
@@ -321,7 +334,7 @@ function villager(c, o) {
   sleeve(42, hands[1], 8); if (o.held) o.held(c, hands[1][0], hands[1][1], t); hand(c, hands[1][0], hands[1][1], o.gloveColor || skin, 15);
   // หัว
   const hy = -224 + (pose === 'tired' ? 22 : 0) + (child ? 2 : 0);
-  c.save(); c.translate(0, hy); c.rotate(pose === 'tired' ? 0.22 : Math.sin(t * 1.3 + seed) * 0.03); c.scale(child ? 1.36 : 1.14, child ? 1.3 : 1.08);
+  c.save(); c.translate(0, hy); c.rotate(pose === 'tired' ? 0.22 : Math.sin(t * 1.3 + seed) * 0.05 + Math.sin(t * 3.4 + seed) * 0.03); c.scale(child ? 1.36 : 1.14, child ? 1.3 : 1.08);
   const hc = o.hairColor || (old ? '#ddd8cc' : '#2b1f1c');
   if (hair === 'bun') vol(c, ell(-9, -2, 75, 85), hc, -9, -2, 80);
   if (hair === 'long') vol(c, (c) => { c.moveTo(0, -86); c.bezierCurveTo(74, -88, 78, -10, 72, 34); c.quadraticCurveTo(78, 76, 54, 94); c.quadraticCurveTo(20, 80, 0, 84); c.quadraticCurveTo(-46, 104, -86, 84); c.quadraticCurveTo(-72, 56, -80, 14); c.bezierCurveTo(-92, -50, -56, -86, 0, -86); }, hc, -12, -8, 98);
