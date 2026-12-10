@@ -1,4 +1,5 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { useDraft } from './store'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
 import CreateMovie from './pages/CreateMovie'
@@ -11,15 +12,16 @@ import MyMovies from './pages/MyMovies'
 import Settings from './pages/Settings'
 
 export default function App() {
+  const empty = !useDraft().draft.shots.length // ยังไม่มีบท ให้ไปสร้างก่อน
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="create" element={<CreateMovie />} />
-        <Route path="story" element={<StorySetup />} />
+        <Route path="story" element={empty ? <Navigate to="/create" replace /> : <StorySetup />} />
         <Route path="characters" element={<CharacterLibrary />} />
         <Route path="scenes" element={<SceneLibrary />} />
-        <Route path="studio" element={<MovieStudio />} />
+        <Route path="studio" element={empty ? <Navigate to="/create" replace /> : <MovieStudio />} />
         <Route path="render" element={<RenderCenter />} />
         <Route path="movies" element={<MyMovies />} />
         <Route path="settings" element={<Settings />} />
