@@ -51,7 +51,7 @@ export function noise(ctx: BaseAudioContext): AudioBuffer {
 export type Track = (n: AudioScheduledSourceNode) => void
 
 interface ToneOpt { wave: Wave; gain: number; attack?: number; release?: number; lp?: number; detune?: number; glideTo?: number }
-function tone(ctx: AudioContext, dest: AudioNode, track: Track, t: number, freq: number, dur: number, o: ToneOpt) {
+function tone(ctx: BaseAudioContext, dest: AudioNode, track: Track, t: number, freq: number, dur: number, o: ToneOpt) {
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
   osc.type = o.wave
@@ -78,7 +78,7 @@ function tone(ctx: AudioContext, dest: AudioNode, track: Track, t: number, freq:
   track(osc)
 }
 
-function burst(ctx: AudioContext, dest: AudioNode, track: Track, t: number, dur: number, gain: number, type: BiquadFilterType, f0: number, f1 = f0, q = 1) {
+function burst(ctx: BaseAudioContext, dest: AudioNode, track: Track, t: number, dur: number, gain: number, type: BiquadFilterType, f0: number, f1 = f0, q = 1) {
   const src = ctx.createBufferSource()
   src.buffer = noise(ctx)
   const f = ctx.createBiquadFilter()
@@ -96,11 +96,11 @@ function burst(ctx: AudioContext, dest: AudioNode, track: Track, t: number, dur:
   track(src)
 }
 
-const kick = (c: AudioContext, d: AudioNode, k: Track, t: number, g: number) =>
+const kick = (c: BaseAudioContext, d: AudioNode, k: Track, t: number, g: number) =>
   tone(c, d, k, t, 120, 0.12, { wave: 'sine', gain: g, release: 0.1, glideTo: 40 })
 
 /** ตีโน้ตทีละ 1/8 ตามตารางของอารมณ์นั้น; late = วินาทีที่เลยจังหวะมาแล้ว (ใช้กับ pad ตอนกระโดดเวลา) */
-export function musicStep(ctx: AudioContext, dest: AudioNode, k: Track, mood: MusicMood, e: number, t: number, late = 0) {
+export function musicStep(ctx: BaseAudioContext, dest: AudioNode, k: Track, mood: MusicMood, e: number, t: number, late = 0) {
   const s = MOODS[mood]
   const ms = eighth(mood)
   const step = e % 8
@@ -125,7 +125,7 @@ export function musicStep(ctx: AudioContext, dest: AudioNode, k: Track, mood: Mu
 }
 
 /** เอฟเฟกต์เสียง — แต่ละชนิดสั้นและเบา เพื่อไม่กลบเสียงพูด */
-export function playSfx(ctx: AudioContext, dest: AudioNode, k: Track, kind: SfxKind, t: number, gain: number) {
+export function playSfx(ctx: BaseAudioContext, dest: AudioNode, k: Track, kind: SfxKind, t: number, gain: number) {
   switch (kind) {
     case 'whoosh': burst(ctx, dest, k, t, 0.65, gain * 0.5, 'bandpass', 300, 3200, 0.9); break
     case 'pop': tone(ctx, dest, k, t, 700, 0.1, { wave: 'sine', gain: gain * 0.4, release: 0.05, glideTo: 260 }); break
@@ -148,7 +148,7 @@ export function playSfx(ctx: AudioContext, dest: AudioNode, k: Track, kind: SfxK
 }
 
 /** เสียงบรรยากาศแบบต่อเนื่อง (ลมกระแสน้ำ ฯลฯ) ไล่ระดับเข้า-ออกในช่วง [t0, t1] */
-export function ambienceBed(ctx: AudioContext, dest: AudioNode, k: Track, kind: AmbKind, t0: number, t1: number) {
+export function ambienceBed(ctx: BaseAudioContext, dest: AudioNode, k: Track, kind: AmbKind, t0: number, t1: number) {
   if (kind === 'birds' || kind === 'crickets') return false
   const g = ctx.createGain()
   const level = { water: 0.5, wind: 0.35, space: 0.5, lab: 0.12 }[kind]
@@ -199,7 +199,7 @@ export function ambienceBed(ctx: AudioContext, dest: AudioNode, k: Track, kind: 
 }
 
 /** เสียงบรรยากาศแบบเป็นจังหวะ (นก จิ้งหรีด) — เรียกทุกรอบ tick, คืนเวลาที่ควรมาเรียกถัดไป */
-export function ambienceEvents(ctx: AudioContext, dest: AudioNode, k: Track, kind: AmbKind, from: number, to: number, next: number): number {
+export function ambienceEvents(ctx: BaseAudioContext, dest: AudioNode, k: Track, kind: AmbKind, from: number, to: number, next: number): number {
   let t = Math.max(next, from)
   while (t < to) {
     if (kind === 'birds') {

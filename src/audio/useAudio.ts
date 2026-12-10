@@ -7,7 +7,7 @@ import {
   type AudioSettings, type ProviderId, type ScriptLine,
 } from '../../shared/audio'
 import { fetchAudio, getVoiceConfig, loadAudioSettings, lookupLines, saveAudioSettings, synthesizeLine, type VoiceConfig } from './api'
-import { AudioEngine } from './engine'
+import { AudioEngine, type Mix, type Tracks } from './engine'
 import { ApiError, getCode } from '../api'
 
 export type ClipState = 'none' | 'checking' | 'missing' | 'cached' | 'loading' | 'ready' | 'generating' | 'error'
@@ -39,6 +39,9 @@ export function useAudio(base: Production | null, projectId: string | undefined)
   const [busy, setBusy] = useState(false)
   const [online, setOnline] = useState<'unknown' | 'ok' | 'down'>('unknown')
   const stop = useRef(false)
+  // สำเนาล่าสุดของแทร็ก/มิกซ์ที่ตัวเล่นใช้ — ให้ตัวเรนเดอร์ (Phase 5) หยิบไปมิกซ์ไฟล์เสียงชุดเดียวกับที่ได้ยินตอนพรีวิว
+  const tracksRef = useRef<Tracks>({ voice: [], music: [], sfx: [], ambience: [] })
+  const mixRef = useRef<Mix>({ master: 0.9, voice: 1, music: 0.35, sfx: 0.7, sfxOn: true, ambienceOn: true })
 
   useEffect(() => {
     engine.onError = setNotice
@@ -183,7 +186,7 @@ export function useAudio(base: Production | null, projectId: string | undefined)
 
   // ส่งแทร็กทั้งหมดให้ตัวเล่นเสียง เวลาเริ่มพูดอิงจากไทม์ไลน์ที่ใช้เล่นจริง
   useEffect(() => {
-    if (!production) return engine.setTracks({ voice: [], music: [], sfx: [], ambience: [] })
+    if (!production) { tracksRef.current = { voice: [], music: [], sfx: [], ambience: [] }; return engine.setTracks(tracksRef.current) }
     const byShot = new Map(production.timeline.map((t) => [t.id, t]))
     const voice = script.flatMap((l) => {
       const c = clips[l.index]
@@ -192,16 +195,18 @@ export function useAudio(base: Production | null, projectId: string | undefined)
       return buffer && shot ? [{ id: l.shotId, start: shot.start + LEAD, buffer }] : []
     })
     const sfx = planSfx(production)
-    engine.setTracks({ voice, music: planMusic(production, settings.music), sfx: sfx.cues, ambience: sfx.ambience })
+    tracksRef.current = { voice, music: planMusic(production, settings.music), sfx: sfx.cues, ambience: sfx.ambience }
+    engine.setTracks(tracksRef.current)
   }, [engine, production, script, clips, settings.music])
 
   useEffect(() => {
     const v = settings.volume
     const m = settings.mute
-    engine.setMix({
+    mixRef.current = {
       master: v.master, voice: m.voice ? 0 : v.voice, music: m.music ? 0 : v.music, sfx: m.sfx ? 0 : v.sfx,
       sfxOn: settings.sfx, ambienceOn: settings.ambience,
-    })
+    }
+    engine.setMix(mixRef.current)
   }, [engine, settings.volume, settings.mute, settings.sfx, settings.ambience])
 
   const transport: Transport = useMemo(() => ({
@@ -251,6 +256,7 @@ export function useAudio(base: Production | null, projectId: string | undefined)
   return {
     engine, transport, settings, patch, config, provider, providerReady, online, notice, setNotice, busy,
     script, clips, production, generate, cancel, save, previewLine, previewVoice, refreshConfig,
+    snapshot: () => ({ production: production ?? base, tracks: tracksRef.current, mix: mixRef.current }),
     missing: script.filter((l) => l.request && (clips[l.index]?.state === 'missing' || clips[l.index]?.state === 'error')),
   }
 }
