@@ -3,7 +3,7 @@ import { consume, today } from '../../server/auth'
 import { HttpError, guard, json, readJson, saveProject } from '../../server/lib'
 
 // POST /api/generate — เรียก AI หนึ่งครั้งต่อคำขอ ไม่ retry อัตโนมัติ
-export const onRequestPost = guard(async ({ request, env, user }, db) => {
+export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db) => {
   const req = parseRequest(await readJson(request, 4_000))
   if (!env.AI) throw new HttpError(503, 'not_configured', 'ยังไม่ได้ผูก Workers AI (binding ชื่อ AI)')
 
@@ -13,40 +13,66 @@ export const onRequestPost = guard(async ({ request, env, user }, db) => {
     await refund()
     throw new HttpError(429, 'daily_limit', 'ระบบ AI ครบโควตารวมของวันนี้แล้ว')
   }
-  let result: unknown
-  let built: ReturnType<typeof buildProduction>
-  try {
-    result = await env.AI.run(MODEL, {
-      messages: buildMessages(req),
-      guided_json: PLAN_SCHEMA,
-      max_tokens: MAX_TOKENS,
-      temperature: 0.5,
-    })
-  } catch (e) {
-    console.error('Workers AI', e)
-    await refund()
-    const detail = String(e instanceof Error ? e.message : e).slice(0, 200)
-    throw new HttpError(502, 'ai_failed', `เรียก Workers AI ไม่สำเร็จ: ${detail}`)
-  }
-  try {
-    built = buildProduction(readAiResponse(result), req)
-  } catch (e) {
-    console.error('AI plan', e)
-    await refund()
-    if (e instanceof DirectorError) throw new HttpError(502, 'ai_bad_plan', e.message)
-    throw e
-  }
+  // สตรีมคำตอบ: กัน timeout (3046) และส่งความคืบหน้าให้หน้าเว็บทีละบรรทัด (NDJSON)
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = writable.getWriter()
+  const enc = new TextEncoder()
+  // ผู้ใช้ปิดหน้าไปแล้วก็ยังเขียนบทและบันทึกต่อ
+  const send = (o: unknown) => { writer.write(enc.encode(JSON.stringify(o) + '\n')).catch(() => {}) }
 
-  const { production, warnings } = built
-  const id = crypto.randomUUID()
-  let saved = true
-  try {
-    await saveProject(db, id, production)
-    await db.prepare('INSERT INTO owners (project,user) VALUES (?,?)').bind(id, user!.id).run()
-  } catch (e) {
-    console.error('save', e)
-    saved = false // ยังคืนบทให้ผู้ใช้ จะได้ไม่เสีย Neurons ฟรี
-    warnings.push('บันทึกโปรเจกต์ไม่สำเร็จ ให้กดบันทึกอีกครั้งที่หน้า Story Setup')
+  const work = async () => {
+    try {
+      let result: unknown = await env.AI!.run(MODEL, {
+        messages: buildMessages(req),
+        guided_json: PLAN_SCHEMA,
+        max_tokens: MAX_TOKENS,
+        temperature: 0.5,
+        stream: true,
+      })
+      if (result instanceof ReadableStream) result = { response: await readStream(result, (shots) => send({ shots })) }
+      const { production, warnings } = buildProduction(readAiResponse(result), req)
+      const id = crypto.randomUUID()
+      let saved = true
+      try {
+        await saveProject(db, id, production)
+        await db.prepare('INSERT INTO owners (project,user) VALUES (?,?)').bind(id, user!.id).run()
+      } catch (e) {
+        console.error('save', e)
+        saved = false // ยังคืนบทให้ผู้ใช้ จะได้ไม่เสีย Neurons ฟรี
+        warnings.push('บันทึกโปรเจกต์ไม่สำเร็จ ให้กดบันทึกอีกครั้งที่หน้า Story Setup')
+      }
+      send({ done: { id, saved, production, warnings } })
+    } catch (e) {
+      console.error('Workers AI', e)
+      await refund()
+      const detail = String(e instanceof Error ? e.message : e).slice(0, 200)
+      send({ error: e instanceof DirectorError ? e.message : `เรียก Workers AI ไม่สำเร็จ: ${detail}` })
+    } finally {
+      writer.close().catch(() => {})
+    }
   }
-  return json({ id, saved, production, warnings })
+  waitUntil(work())
+  return new Response(readable, { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } })
 })
+
+/** อ่าน SSE ของ Workers AI รวมเป็นข้อความเดียว และนับจำนวนช็อตที่เขียนแล้ว */
+async function readStream(stream: ReadableStream, onShots: (n: number) => void) {
+  const reader = stream.getReader()
+  const dec = new TextDecoder()
+  let buf = '', text = '', shots = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    buf += done ? '\n' : dec.decode(value, { stream: true })
+    const lines = buf.split('\n')
+    buf = lines.pop()!
+    for (const line of lines) {
+      const data = line.replace(/^data:\s*/, '').trim()
+      if (!data || data === '[DONE]') continue
+      const j = JSON.parse(data)
+      text += j.response ?? j.choices?.[0]?.delta?.content ?? ''
+    }
+    const n = text.match(/"say"\s*:/g)?.length ?? 0
+    if (n > shots) onShots((shots = n))
+    if (done) return text
+  }
+}
