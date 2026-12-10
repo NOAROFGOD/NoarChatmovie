@@ -117,7 +117,7 @@ export default function Layout() {
         <div className="mt-10 rounded-xl border border-ink-700 bg-ink-800/60 p-4">
           <div className="text-xs font-medium text-white">โหมดข้อมูลจำลอง</div>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            ยังไม่เชื่อม AI หรือระบบเรนเดอร์จริง ข้อมูลทั้งหมดเป็นตัวอย่าง
+            AI Director ใช้งานได้ ส่วนเรนเดอร์และข้อมูลอื่นยังเป็นตัวอย่าง
           </p>
         </div>
       </aside>
