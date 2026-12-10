@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getVoiceConfig, type VoiceConfig } from '../audio/api'
+import { VOICES } from '../../shared/audio'
 import { Check, Save } from 'lucide-react'
-import { Button, Card, Field, MockNote, PageHeader, Segmented, Toggle } from '../components/ui'
+import { Button, Card, Field, PageHeader, Segmented, Toggle } from '../components/ui'
 
 export default function Settings() {
   const [brand, setBrand] = useState('@ชื่อช่องของคุณ')
@@ -12,6 +14,20 @@ export default function Settings() {
   const [aiLabel, setAiLabel] = useState(true)
   const [notify, setNotify] = useState(true)
   const [saved, setSaved] = useState(false)
+  const [cfg, setCfg] = useState<VoiceConfig | null>(null)
+  const [cfgError, setCfgError] = useState('')
+  const [narrator, setNarrator] = useState(() => { try { return localStorage.getItem('noar.narratorVoice') ?? '' } catch { return '' } })
+
+  useEffect(() => {
+    getVoiceConfig().then(setCfg).catch((e) => setCfgError(e instanceof Error ? e.message : 'เชื่อมต่อไม่ได้'))
+  }, [])
+
+  const ready = cfg?.providers.filter((p) => p.configured) ?? []
+  const options = ready.flatMap((p) => (p.voices.length ? p.voices : VOICES.filter((v) => v.provider === p.id)))
+  const pickVoice = (v: string) => {
+    setNarrator(v)
+    try { localStorage.setItem('noar.narratorVoice', v) } catch { /* เก็บไม่ได้ก็ใช้อัตโนมัติ */ }
+  }
 
   const save = () => {
     setSaved(true)
@@ -68,6 +84,12 @@ export default function Settings() {
               ]}
             />
           </Field>
+          <Field label="เสียงที่ใช้บรรยาย (บันทึกทันทีในเครื่องนี้)">
+            <select className="field" value={narrator} onChange={(e) => pickVoice(e.target.value)}>
+              <option value="">อัตโนมัติ</option>
+              {options.map((o) => <option key={o.id} value={o.id}>{o.label} · {o.provider}</option>)}
+            </select>
+          </Field>
           <Field label={`ดนตรีเบากว่าเสียงพูด ${musicDb} dB`}>
             <input
               type="range"
@@ -75,7 +97,7 @@ export default function Settings() {
               max={30}
               value={musicDb}
               onChange={(e) => setMusicDb(Number(e.target.value))}
-              className="w-full accent-[#ecbf63]"
+              className="w-full accent-[#ff5a1f]"
             />
           </Field>
           <div className="divide-y divide-ink-700 border-t border-ink-700">
@@ -94,9 +116,11 @@ export default function Settings() {
         <Card className="space-y-3 p-6">
           <h3 className="font-medium text-white">การเชื่อมต่อ</h3>
           <p className="text-sm text-ink-300">
-            ยังไม่ได้เชื่อม AI, API หรือระบบเรนเดอร์ ทุกหน้าใช้ข้อมูลจำลอง
+            {cfgError ? `โหลดสถานะเสียงไม่ได้: ${cfgError}`
+              : !cfg ? 'กำลังตรวจบริการเสียง…'
+              : ready.length ? `ตั้งค่าบริการเสียงแล้ว: ${ready.map((p) => p.label).join(', ')}`
+              : 'ยังไม่ได้ตั้งค่าบริการเสียง'}
           </p>
-          <MockNote />
         </Card>
       </div>
     </>

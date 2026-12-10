@@ -18,7 +18,7 @@ export default function SceneLibrary() {
     <>
       <PageHeader
         title="Scene Library"
-        subtitle={`คลังฉากตัวอย่าง ${scenes.length} ฉาก (ชุดจริงมี 66 ฉาก แต่ละฉากมีหลายช่วงเวลา)`}
+        subtitle={`ฉาก ${scenes.length} แบบ`}
       />
 
       <div className="mb-5 flex flex-wrap gap-2">

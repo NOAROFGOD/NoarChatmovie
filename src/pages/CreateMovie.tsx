@@ -19,11 +19,24 @@ const musics = [
   { v: 'none', l: 'ไม่ใช้ดนตรี' },
 ]
 
+// คำถามก่อนเขียนบท (คัดจาก STEP 0 เฉพาะข้อที่ระบบทำได้จริง)
+const questions = [
+  { q: 'โหมดเรื่อง', o: ['เล่าเรื่องด้วยตัวละคร', 'ให้ความรู้', 'เล่าเรื่องสลับการ์ดข้อมูล'] },
+  { q: 'แนว / อารมณ์', o: ['ตลก', 'ลึกลับ/สยองขวัญ', 'ดราม่า/ซึ้ง', 'ตื่นเต้น', 'สารคดี'] },
+  { q: 'ผู้ชม', o: ['ทั่วไป', 'เด็ก/นักเรียน', 'วัยทำงาน'] },
+  { q: 'ตัวละคร', o: ['1 ตัว', '2 ตัวคุยกัน', '3 ตัวขึ้นไป'] },
+  { q: 'การจบ', o: ['หักมุม', 'สรุปข้อคิด', 'ค้างคาไว้ตอนต่อไป', 'ชวนคอมเมนต์'] },
+  { q: 'การ์ดข้อมูลบนจอ', o: ['ตัวเลขสำคัญ', 'เช็กลิสต์', 'เปรียบเทียบ', 'ไม่ใช้การ์ด'] },
+  { q: 'น้ำเสียงบท', o: ['กันเอง ภาษาพูด', 'สุภาพ', 'จริงจัง'] },
+]
+
 export default function CreateMovie() {
   const nav = useNavigate()
   const { draft, setDraft } = useDraft()
   const [genre, setGenre] = useState<Genre>(draft.genre)
   const [topic, setTopic] = useState('')
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [extra, setExtra] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [voice, setVoice] = useState<'male' | 'female'>(draft.voice)
@@ -36,7 +49,8 @@ export default function CreateMovie() {
     setBusy(true)
     setError('')
     try {
-      const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand })
+      const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand,
+        brief: [...Object.entries(answers).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`), extra.trim() && `ข้อมูล/ข้อห้าม: ${extra.trim()}`].filter(Boolean).join(' · ') })
       setDraft(toDraft(r.id, r.production))
       if (r.warnings.length) console.warn(r.warnings)
       nav('/story')
@@ -119,6 +133,31 @@ export default function CreateMovie() {
                   </option>
                 ))}
               </select>
+            </Field>
+          </Card>
+
+          <Card className="space-y-5 p-6">
+            <h3 className="font-medium text-white">3. คำถามจากผู้กำกับ (ไม่เลือก = ให้ AI เลือก)</h3>
+            {questions.map(({ q, o }) => (
+              <div key={q}>
+                <div className="mb-2 text-sm text-ink-200">{q}</div>
+                <div className="flex flex-wrap gap-2">
+                  {o.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={answers[q] === v}
+                      onClick={() => setAnswers((a) => ({ ...a, [q]: a[q] === v ? '' : v }))}
+                      className={cn('min-h-[44px] rounded-full border px-4 text-sm transition', answers[q] === v ? 'border-gold-400 bg-gold-400 text-ink-950' : 'border-ink-600 text-ink-200')}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <Field label="ข้อเท็จจริง / ชื่อ / สิ่งที่ห้ามมี">
+              <textarea className="field min-h-[80px] resize-y" maxLength={300} value={extra} onChange={(e) => setExtra(e.target.value)} />
             </Field>
           </Card>
         </div>

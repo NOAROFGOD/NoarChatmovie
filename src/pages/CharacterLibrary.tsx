@@ -24,7 +24,7 @@ export default function CharacterLibrary() {
     <>
       <PageHeader
         title="Character Library"
-        subtitle={`คลังตัวละครและโมเดลตัวอย่าง ${characters.length} รายการ (ชุดจริงมี 173 โมเดล)`}
+        subtitle={`ตัวละครและโมเดล ${characters.length} รายการ`}
       />
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
