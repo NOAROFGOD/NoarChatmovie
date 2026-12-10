@@ -1,12 +1,21 @@
 import { buildProduction, type DirectorRequest, type Plan, type Production } from '../shared/director'
 import type { Draft } from './types'
 
-const KEY = 'studio-code'
+const KEY = 'noar-key'
 export const getCode = () => {
-  try { return sessionStorage.getItem(KEY) ?? '' } catch { return '' }
+  try { return localStorage.getItem(KEY) ?? '' } catch { return '' }
 }
 export const setCode = (v: string) => {
-  try { sessionStorage.setItem(KEY, v) } catch { /* ใช้ต่อได้โดยไม่จำรหัส */ }
+  try { localStorage.setItem(KEY, v) } catch { /* ใช้ต่อได้โดยไม่จำ Key */ }
+}
+let device = ''
+const deviceId = () => {
+  try { device ||= localStorage.getItem('noar-device') ?? '' } catch { /* ไม่มีที่เก็บ */ }
+  if (!device) {
+    device = crypto.randomUUID()
+    try { localStorage.setItem('noar-device', device) } catch { /* ใช้เฉพาะรอบนี้ */ }
+  }
+  return device
 }
 
 export class ApiError extends Error {
@@ -17,7 +26,7 @@ export class ApiError extends Error {
   }
 }
 
-export const authHeaders = () => ({ 'x-studio-code': encodeURIComponent(getCode()) })
+export const authHeaders = () => ({ 'x-access-key': encodeURIComponent(getCode()), 'x-device-id': deviceId() })
 
 export async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response
