@@ -12,12 +12,13 @@ export const MAX_LINE_CHARS = 300
 const CHARS_PER_SEC = 8 // อัตราพูดภาษาไทยโดยประมาณที่ rate = 1
 
 // ───────────── ผู้ให้บริการและเสียง ─────────────
-export const PROVIDER_IDS = ['azure', 'google', 'elevenlabs', 'mock'] as const
+export const PROVIDER_IDS = ['azure', 'google', 'elevenlabs', 'gemini', 'mock'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 export const PROVIDER_LABEL: Record<ProviderId, string> = {
   azure: 'Azure Speech',
   google: 'Google Cloud TTS',
   elevenlabs: 'ElevenLabs',
+  gemini: 'Gemini',
   mock: 'ทดสอบ (เสียงบี๊บ ไม่ใช่เสียงพูดจริง)',
 }
 
@@ -29,6 +30,8 @@ export const VOICES: VoiceInfo[] = [
   { id: 'azure:th-TH-AcharaNeural', provider: 'azure', label: 'Achara (หญิง)', gender: 'female' },
   { id: 'google:th-TH-Neural2-C', provider: 'google', label: 'Neural2-C (หญิง)', gender: 'female' },
   { id: 'google:th-TH-Standard-A', provider: 'google', label: 'Standard-A (หญิง)', gender: 'female' },
+  { id: 'gemini:Puck', provider: 'gemini', label: 'Puck (ชาย)', gender: 'male' },
+  { id: 'gemini:Kore', provider: 'gemini', label: 'Kore (หญิง)', gender: 'female' },
   { id: 'elevenlabs:pNInz6obpgDQGcFmaJgB', provider: 'elevenlabs', label: 'Adam (ชาย)', gender: 'male' },
   { id: 'elevenlabs:21m00Tcm4TlvDq8ikWAM', provider: 'elevenlabs', label: 'Rachel (หญิง)', gender: 'female' },
   { id: 'mock:low', provider: 'mock', label: 'ทดสอบ ทุ้ม', gender: 'male' },
