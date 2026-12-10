@@ -108,11 +108,11 @@ export const initialDraft: Draft = {
   hashtags: ['#ถ้าหากว่า', '#ดวงจันทร์', '#อวกาศ', '#วิทยาศาสตร์'],
   shots: [
     { id: 's1', say: 'ถ้าคืนนี้ | ดวงจันทร์หายไป', bg: 'village_night', items: ['man', 'moon'], view: 'wide', cam: 'push' },
-    { id: 's2', say: 'จะเกิดอะไรขึ้น | กับโลกของเรา', bg: 'village_night', items: ['man'], view: 'mid', cam: 'static' },
-    { id: 's3', say: 'อย่างแรก | คืนจะมืดสนิท', bg: 'forest_night', items: ['ghost'], view: 'wide', cam: 'pan' },
+    { id: 's2', say: 'จะเกิดอะไรขึ้น | กับโลกของเรา', bg: 'village_night', items: ['man'], view: 'mid', cam: 'still' },
+    { id: 's3', say: 'อย่างแรก | คืนจะมืดสนิท', bg: 'forest_night', items: ['ghost'], view: 'wide', cam: 'drift' },
     { id: 's4', say: 'น้ำขึ้นน้ำลง | จะอ่อนกำลังลง', bg: 'river_night', items: ['fisher', 'boat'], view: 'mid', cam: 'pull' },
     { id: 's5', say: 'โลกจะหมุน | เร็วขึ้นเล็กน้อย', bg: 'space_dark', items: ['earth'], view: 'close', cam: 'push' },
-    { id: 's6', say: 'แล้วคุณล่ะ | จะคิดถึงมันไหม', bg: 'field_dawn', items: ['girl', 'lantern'], view: 'mid', cam: 'static' },
+    { id: 's6', say: 'แล้วคุณล่ะ | จะคิดถึงมันไหม', bg: 'field_dawn', items: ['girl', 'lantern'], view: 'mid', cam: 'still' },
   ],
 }
 
