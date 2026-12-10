@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Production } from '../../shared/director'
 import {
-  LEAD, applyTiming, buildScript, planMusic, planSfx, prepareLine, lineHash, sanitizeSettings, defaultSettings,
+  LEAD, applyNarrationTiming, applyTiming, buildScript, planNarration, planMusic, planSfx, prepareLine, lineHash, sanitizeSettings, defaultSettings,
   type AudioSettings, type ProviderId, type ScriptLine,
 } from '../../shared/audio'
 import { fetchAudio, getVoiceConfig, loadAudioSettings, lookupLines, saveAudioSettings, synthesizeLine, type VoiceConfig } from './api'
 import { AudioEngine, type Mix, type Tracks } from './engine'
-import { ApiError, getCode } from '../api'
+import { stitch, toWavBlob } from './stitch'
+import { ApiError } from '../api'
 
 export type ClipState = 'none' | 'checking' | 'missing' | 'cached' | 'loading' | 'ready' | 'generating' | 'error'
 export interface Clip { state: ClipState; hash?: string; duration?: number; error?: string }
@@ -55,7 +56,7 @@ export function useAudio(base: Production | null, projectId: string | undefined)
     try { fav = localStorage.getItem('noar.narratorVoice') ?? '' } catch { /* ใช้อัตโนมัติ */ }
     if (fav && !local.cast.narrator?.voice) local.cast = { ...local.cast, narrator: { voice: fav, pitch: local.cast.narrator?.pitch ?? 0 } }
     setSettings(local)
-    if (!projectId || !getCode()) return
+    if (!projectId) return
     loadAudioSettings(projectId).then((r) => r.settings && setSettings(r.settings)).catch(() => {})
   }, [projectId])
   useEffect(() => {
@@ -64,7 +65,6 @@ export function useAudio(base: Production | null, projectId: string | undefined)
   }, [settings, projectId])
 
   const refreshConfig = useCallback(async () => {
-    if (!getCode()) return setOnline('unknown')
     try {
       setConfig(await getVoiceConfig())
       setOnline('ok')
@@ -87,7 +87,7 @@ export function useAudio(base: Production | null, projectId: string | undefined)
   // ตรวจ cache (ไม่เรียก AI) ทุกครั้งที่บท/เสียง/น้ำเสียงเปลี่ยน
   const sig = useMemo(() => JSON.stringify(script.map((l) => l.request)), [script])
   useEffect(() => {
-    if (!script.length || online === 'down' || !getCode()) { setClips({}); return }
+    if (!script.length || online === 'down') { setClips({}); return }
     let alive = true
     const timer = setTimeout(async () => {
       try {
@@ -183,25 +183,46 @@ export function useAudio(base: Production | null, projectId: string | undefined)
     }
     return d
   }, [script, clips])
+  // โหมดบรรยายต่อเนื่อง: ได้ครบทุกท่อนแล้วจึงต่อเป็นแทร็กยาวและจัดภาพตามเสียง
+  const narration = useMemo(() => {
+    if (!settings.narration || !script.length) return null
+    const plan = planNarration(script, (i) => (clips[i]?.state === 'ready' ? clips[i].duration : undefined))
+    if (!plan) return null
+    const bufs = script.flatMap((l) => {
+      const c = clips[l.index]
+      return l.request && c?.hash ? [buffers.get(c.hash)].filter((b): b is AudioBuffer => !!b) : []
+    })
+    return { plan, track: stitch(bufs), bufs }
+  }, [settings.narration, script, clips])
   const production = useMemo(
-    () => (base && settings.retime && Object.keys(durations).length ? applyTiming(base, durations) : base),
-    [base, settings.retime, durations],
+    () => {
+      if (!base) return base
+      if (narration) return applyNarrationTiming(base, narration.plan)
+      return settings.retime && Object.keys(durations).length ? applyTiming(base, durations) : base
+    },
+    [base, settings.retime, durations, narration],
   )
 
   // ส่งแทร็กทั้งหมดให้ตัวเล่นเสียง เวลาเริ่มพูดอิงจากไทม์ไลน์ที่ใช้เล่นจริง
   useEffect(() => {
     if (!production) { tracksRef.current = { voice: [], music: [], sfx: [], ambience: [] }; return engine.setTracks(tracksRef.current) }
     const byShot = new Map(production.timeline.map((t) => [t.id, t]))
-    const voice = script.flatMap((l) => {
-      const c = clips[l.index]
-      const buffer = c?.hash && c.state === 'ready' ? buffers.get(c.hash) : undefined
-      const shot = byShot.get(l.shotId)
-      return buffer && shot ? [{ id: l.shotId, start: shot.start + LEAD, buffer }] : []
-    })
+    const voice = settings.narration && !narration
+      ? [] // รอให้ครบทุกท่อนก่อนจึงเล่นเป็นแทร็กยาว
+      : narration
+      ? narration.track
+        ? [{ id: 'narration', start: LEAD, buffer: narration.track }] // แทร็กยาวไฟล์เดียว
+        : narration.bufs.map((buffer, i) => ({ id: `narration-${i}`, start: LEAD + narration.plan.chunkStarts[i], buffer })) // สำรอง: วางท่อนต่อกันเป๊ะ
+      : script.flatMap((l) => {
+          const c = clips[l.index]
+          const buffer = c?.hash && c.state === 'ready' ? buffers.get(c.hash) : undefined
+          const shot = byShot.get(l.shotId)
+          return buffer && shot ? [{ id: l.shotId, start: shot.start + LEAD, buffer }] : []
+        })
     const sfx = planSfx(production)
     tracksRef.current = { voice, music: planMusic(production, settings.music), sfx: sfx.cues, ambience: sfx.ambience }
     engine.setTracks(tracksRef.current)
-  }, [engine, production, script, clips, settings.music])
+  }, [engine, production, script, clips, settings.music, settings.narration, narration])
 
   useEffect(() => {
     const v = settings.volume
@@ -220,6 +241,17 @@ export function useAudio(base: Production | null, projectId: string | undefined)
     seek: (t) => engine.seek(t),
     clock: () => engine.clock(),
   }), [engine])
+
+  /** ดาวน์โหลดไฟล์เสียงบรรยายยาวไฟล์เดียว (WAV) */
+  const downloadNarration = () => {
+    if (!narration?.track) return setNotice('ยังไม่มีไฟล์เสียงยาว — สร้างเสียงให้ครบทุกท่อนก่อน')
+    const url = URL.createObjectURL(toWavBlob(narration.track))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'narration.wav'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
 
   const patch = (p: Partial<AudioSettings>) => setSettings((s) => ({ ...s, ...p }))
   const save = async () => {
@@ -259,7 +291,7 @@ export function useAudio(base: Production | null, projectId: string | undefined)
 
   return {
     engine, transport, settings, patch, config, provider, providerReady, online, notice, setNotice, busy,
-    script, clips, production, generate, cancel, save, previewLine, previewVoice, refreshConfig,
+    script, clips, production, narration, downloadNarration, generate, cancel, save, previewLine, previewVoice, refreshConfig,
     snapshot: () => ({ production: production ?? base, tracks: tracksRef.current, mix: mixRef.current }),
     missing: script.filter((l) => l.request && (clips[l.index]?.state === 'missing' || clips[l.index]?.state === 'error')),
   }
