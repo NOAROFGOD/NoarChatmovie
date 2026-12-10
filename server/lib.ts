@@ -1,4 +1,5 @@
 import { DirectorError, type Production } from '../shared/director'
+import { authenticate, type User } from './auth'
 import type { TtsEnv } from './tts/types'
 
 export interface Stmt {
@@ -11,18 +12,20 @@ export interface R2Object { body: ReadableStream; size: number; httpEtag: string
 export interface R2Bucket {
   put(key: string, value: ArrayBuffer, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
   get(key: string): Promise<R2Object | null>
+  list(opts: { prefix: string }): Promise<{ objects: { key: string; size: number }[] }>
   head(key: string): Promise<unknown | null>
 }
 export interface Env extends TtsEnv {
   AI?: { run(model: string, input: unknown): Promise<unknown> }
   DB?: { prepare(sql: string): Stmt }
   AUDIO?: R2Bucket // Cloudflare R2 เก็บไฟล์เสียง (Phase 4)
-  STUDIO_ACCESS_CODE?: string
+  ADMIN_KEY?: string
+  TTS_USER_CHARS?: string
   DAILY_LIMIT?: string
   TTS_DAILY_CHARS?: string
   TTS_PROVIDER?: string
 }
-export type Ctx = { request: Request; env: Env; params: Record<string, string> }
+export type Ctx = { request: Request; env: Env; params: Record<string, string>; user?: User }
 
 export const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -42,10 +45,12 @@ export const guard =
   (fn: (ctx: Ctx, db: NonNullable<Env['DB']>) => Promise<Response>) => async (ctx: Ctx) => {
     try {
       const { env, request } = ctx
-      if (!env.STUDIO_ACCESS_CODE || !env.DB)
-        throw new HttpError(503, 'not_configured', 'Backend ยังตั้งค่าไม่ครบ (STUDIO_ACCESS_CODE / D1 ชื่อ DB)')
-      const given = decodeURIComponent(request.headers.get('x-studio-code') ?? '')
-      if (given !== env.STUDIO_ACCESS_CODE) throw new HttpError(401, 'unauthorized', 'รหัสเข้าสตูดิโอไม่ถูกต้อง')
+      if (!env.ADMIN_KEY || !env.DB)
+        throw new HttpError(503, 'not_configured', 'Backend ยังตั้งค่าไม่ครบ (ADMIN_KEY / D1 ชื่อ DB)')
+      ctx.user = await authenticate(env, env.DB, request)
+      const pid = new URL(request.url).pathname.match(/^\/api\/projects\/([^/]+)/)?.[1]
+      if (pid && ctx.user.plan !== 'admin' && !(await env.DB.prepare('SELECT 1 AS x FROM owners WHERE project=? AND user=?').bind(pid, ctx.user.id).first()))
+        throw new HttpError(404, 'not_found', 'ไม่พบโปรเจกต์')
       await env.DB.prepare(
         'CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, genre TEXT NOT NULL, shots INTEGER NOT NULL, updated TEXT NOT NULL, data TEXT NOT NULL)',
       ).run()
