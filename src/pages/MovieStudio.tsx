@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Cpu, Pause, Play } from 'lucide-react'
+import { Cpu } from 'lucide-react'
 import { Button, Card, Field, PageHeader, cn } from '../components/ui'
-import { ShotPreview } from '../components/Shared'
+import MoviePreview from '../components/MoviePreview'
+import { previewProduction } from '../api'
 import { characters, scenes } from '../data/mock'
 import { SaveBar } from '../components/ProjectTools'
+import AudioPanel, { AudioBoundary } from '../components/AudioPanel'
+import { useAudio } from '../audio/useAudio'
 import { useDraft } from '../store'
 import type { Shot } from '../types'
 
@@ -17,25 +20,14 @@ export default function MovieStudio() {
   const nav = useNavigate()
   const { draft, updateShot } = useDraft()
   const [idx, setIdx] = useState(0)
-  const [playing, setPlaying] = useState(false)
-
   const total = draft.shots.length
   const cur = Math.min(idx, Math.max(total - 1, 0))
   const shot = draft.shots[cur]
 
-  useEffect(() => {
-    if (!playing || total === 0) return
-    const t = setInterval(() => {
-      setIdx((i) => {
-        if (i + 1 >= total) {
-          setPlaying(false)
-          return 0
-        }
-        return i + 1
-      })
-    }, 1800)
-    return () => clearInterval(t)
-  }, [playing, total])
+  const base = useMemo(() => (draft.shots.length ? previewProduction(draft) : null), [draft])
+  // เสียงแยกจากภาพ: ถ้าบริการเสียงล้ม audio.production จะเท่ากับ base และตัวเล่นภาพไม่รู้เรื่องเลย
+  const audio = useAudio(base, draft.projectId)
+  const production = audio.production ?? base
 
   if (!shot) {
     return (
@@ -72,17 +64,10 @@ export default function MovieStudio() {
 
       <SaveBar />
 
-      <div className="grid gap-6 lg:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_340px]">
+      <div className="grid gap-6 lg:grid-cols-[320px_1fr] xl:grid-cols-[360px_1fr_340px]">
         {/* Preview */}
-        <div className="mx-auto w-full max-w-[300px] lg:max-w-none">
-          <ShotPreview shot={shot} brand={draft.brand} />
-          <div className="mt-4 flex items-center justify-center gap-2">
-            <Button size="sm" icon={ChevronLeft} onClick={() => setIdx(Math.max(0, cur - 1))} aria-label="ก่อนหน้า" />
-            <Button size="sm" variant="primary" icon={playing ? Pause : Play} onClick={() => setPlaying((p) => !p)}>
-              {playing ? 'หยุด' : 'เล่นพรีวิว'}
-            </Button>
-            <Button size="sm" icon={ChevronRight} onClick={() => setIdx(Math.min(total - 1, cur + 1))} aria-label="ถัดไป" />
-          </div>
+        <div className="min-w-0">
+          <MoviePreview key={draft.projectId ?? 'draft'} id={draft.projectId ?? 'draft'} production={production!} index={cur} onIndex={setIdx} audio={audio.transport} />
           <div className="mt-2 text-center text-xs text-ink-400">
             ช็อต {cur + 1} / {total} · ~{secPerShot.toFixed(1)} วินาที
           </div>
@@ -121,6 +106,10 @@ export default function MovieStudio() {
               })}
             </div>
           </Card>
+
+          <AudioBoundary>
+            <AudioPanel a={audio} base={base!} />
+          </AudioBoundary>
 
           <Card className="p-5">
             <h3 className="mb-3 text-sm font-medium text-white">ของในฉาก (แตะเพื่อเพิ่ม/เอาออก)</h3>
