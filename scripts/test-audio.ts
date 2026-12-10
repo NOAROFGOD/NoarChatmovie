@@ -92,9 +92,9 @@ await db.prepare('CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, titl
 const PID = '11111111-1111-1111-1111-111111111111'
 await db.prepare('INSERT INTO projects VALUES (?,?,?,?,?,?)').bind(PID, 't', 'whatif', 24, 'now', JSON.stringify(production)).run()
 
-const env: any = { STUDIO_ACCESS_CODE: 'code', DB: db, AUDIO, TTS_ALLOW_MOCK: '1', TTS_DAILY_CHARS: '500', AZURE_SPEECH_KEY: 'SECRET-KEY-123', AZURE_SPEECH_REGION: 'southeastasia' }
+const env: any = { ADMIN_KEY: 'code', DB: db, AUDIO, TTS_ALLOW_MOCK: '1', TTS_DAILY_CHARS: '500', AZURE_SPEECH_KEY: 'SECRET-KEY-123', AZURE_SPEECH_REGION: 'southeastasia' }
 const call = (fn: any, path: string, init: RequestInit & { code?: string } = {}, params: Record<string, string> = {}, e = env) =>
-  fn({ env: e, params, request: new Request('http://x' + path, { ...init, headers: { 'x-studio-code': init.code ?? 'code' } }) })
+  fn({ env: e, params, request: new Request('http://x' + path, { ...init, headers: { 'x-access-key': init.code ?? 'code' } }) })
 const post = (fn: any, body: unknown, e = env, code?: string) => call(fn, '/', { method: 'POST', body: JSON.stringify(body), code }, {}, e)
 const line = (over: Partial<LineRequest> = {}): LineRequest => ({ ...script[1].request!, voice: 'mock:low', ...over })
 
