@@ -9,6 +9,8 @@ export interface TtsEnv {
   ELEVENLABS_API_KEY?: string
   ELEVENLABS_MODEL?: string
   ELEVENLABS_VOICES?: string // JSON: [{"id","name","gender"}] เสียงจากไลบรารีของคุณ
+  GEMINI_API_KEY?: string
+  GEMINI_TTS_MODEL?: string
   TTS_ALLOW_MOCK?: string
 }
 

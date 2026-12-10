@@ -1,6 +1,7 @@
 import { PROVIDER_IDS, type ProviderId } from '../../shared/audio'
 import { azure } from './azure'
 import { elevenlabs } from './elevenlabs'
+import { gemini } from './gemini'
 import { google } from './google'
 import { mock } from './mock'
 import { TtsError, type TtsEnv, type TtsProvider } from './types'
@@ -8,7 +9,7 @@ import { TtsError, type TtsEnv, type TtsProvider } from './types'
 export { TtsError, type TtsEnv, type TtsProvider } from './types'
 
 /** ทะเบียน Provider — เปลี่ยน/เพิ่มผู้ให้บริการที่นี่ที่เดียว */
-export const providers: Record<ProviderId, TtsProvider> = { azure, google, elevenlabs, mock }
+export const providers: Record<ProviderId, TtsProvider> = { azure, google, elevenlabs, gemini, mock }
 
 export const isReady = (id: ProviderId, env: TtsEnv) => providers[id].missing(env).length === 0
 
