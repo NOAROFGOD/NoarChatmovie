@@ -50,7 +50,11 @@ export function useAudio(base: Production | null, projectId: string | undefined)
 
   // ตั้งค่า: จำในเครื่อง + โหลดจาก D1 เมื่อเปลี่ยนโปรเจกต์
   useEffect(() => {
-    setSettings(restore(projectId))
+    const local = restore(projectId)
+    let fav = ''
+    try { fav = localStorage.getItem('noar.narratorVoice') ?? '' } catch { /* ใช้อัตโนมัติ */ }
+    if (fav && !local.cast.narrator?.voice) local.cast = { ...local.cast, narrator: { voice: fav, pitch: local.cast.narrator?.pitch ?? 0 } }
+    setSettings(local)
     if (!projectId || !getCode()) return
     loadAudioSettings(projectId).then((r) => r.settings && setSettings(r.settings)).catch(() => {})
   }, [projectId])
