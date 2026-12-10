@@ -8,9 +8,7 @@ binding = "AI"
 [vars]
 DAILY_LIMIT = "10"
 
-# สร้างฐานข้อมูล: npx wrangler d1 create paper-story-studio
-# แล้วเอา # ออก 4 บรรทัดล่าง และใส่ database_id ที่ได้
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "paper-story-studio"
-# database_id = "ใส่-id-ที่นี่"
+[[d1_databases]]
+binding = "DB"
+database_name = "paper-story-studio"
+database_id = "68da612b-d981-4b04-981c-562e4d2ee7f4"
