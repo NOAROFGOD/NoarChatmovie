@@ -1,13 +1,8 @@
 import { buildProduction, type DirectorRequest, type Plan, type Production } from '../shared/director'
 import type { Draft } from './types'
 
-const KEY = 'noar-key'
-export const getCode = () => {
-  try { return localStorage.getItem(KEY) ?? '' } catch { return '' }
-}
-export const setCode = (v: string) => {
-  try { localStorage.setItem(KEY, v) } catch { /* ใช้ต่อได้โดยไม่จำ Key */ }
-}
+try { localStorage.removeItem('noar-key') } catch { /* ระบบเก่าเก็บคีย์ไว้ในเครื่อง ลบทิ้ง */ }
+
 let device = ''
 const deviceId = () => {
   try { device ||= localStorage.getItem('noar-device') ?? '' } catch { /* ไม่มีที่เก็บ */ }
@@ -26,7 +21,9 @@ export class ApiError extends Error {
   }
 }
 
-export const authHeaders = () => ({ 'x-access-key': encodeURIComponent(getCode()), 'x-device-id': deviceId() })
+// ตัวตนอยู่ในคุกกี้ HttpOnly (เบราว์เซอร์แนบให้เอง) ส่งเพิ่มแค่รหัสอุปกรณ์สำหรับนับโควตา
+export const authHeaders = () => ({ 'x-device-id': deviceId() })
+export const SESSION_LOST = 'noar-session-lost'
 
 export async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response
@@ -41,6 +38,8 @@ export async function call<T>(path: string, method = 'GET', body?: unknown): Pro
     throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้หรือหมดเวลา ตรวจ My Movies ก่อนกดสร้างซ้ำ')
   }
   const data = await res.json().catch(() => null)
+  if (['unauthorized', 'banned', 'expired'].includes(data?.error?.code) && path !== '/api/login')
+    window.dispatchEvent(new CustomEvent(SESSION_LOST, { detail: data.error.message }))
   if (!res.ok || !data) throw new ApiError(data?.error?.message ?? `เซิร์ฟเวอร์ตอบผิดพลาด (${res.status})`, data?.error?.code)
   return data as T
 }
