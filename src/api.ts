@@ -45,8 +45,43 @@ export async function call<T>(path: string, method = 'GET', body?: unknown): Pro
 }
 
 export interface ProjectRow { id: string; title: string; genre: string; shots: number; updated: string }
-export const generate = (r: DirectorRequest) =>
-  call<{ id: string; saved: boolean; production: Production; warnings: string[] }>('/api/generate', 'POST', r)
+type Generated = { id: string; saved: boolean; production: Production; warnings: string[] }
+export async function generate(r: DirectorRequest, onShots: (n: number) => void): Promise<Generated> {
+  const lost = 'การเชื่อมต่อหลุดหรือหมดเวลา ตรวจ My Movies ก่อนกดสร้างซ้ำ'
+  let res: Response
+  try {
+    res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify(r),
+      signal: AbortSignal.timeout(300_000),
+    })
+  } catch {
+    throw new Error(lost)
+  }
+  if (!res.ok || !res.body) {
+    const e = (await res.json().catch(() => null))?.error
+    if (['unauthorized', 'banned', 'expired'].includes(e?.code))
+      window.dispatchEvent(new CustomEvent(SESSION_LOST, { detail: e.message }))
+    throw new ApiError(e?.message ?? `เซิร์ฟเวอร์ตอบผิดพลาด (${res.status})`, e?.code)
+  }
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const chunk = await reader.read().catch(() => { throw new Error(lost) })
+    if (chunk.done) throw new Error(lost)
+    buf += dec.decode(chunk.value, { stream: true })
+    const lines = buf.split('\n')
+    buf = lines.pop()!
+    for (const line of lines) {
+      const m = JSON.parse(line)
+      if (m.error) throw new ApiError(m.error, 'ai_failed')
+      if (m.done) return m.done
+      onShots(m.shots)
+    }
+  }
+}
 export const listProjects = () => call<{ projects: ProjectRow[] }>('/api/projects')
 export const loadProject = (id: string) => call<{ id: string; production: Production }>(`/api/projects/${id}`)
 export const deleteProject = (id: string) => call(`/api/projects/${id}`, 'DELETE')
