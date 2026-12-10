@@ -1,10 +1,11 @@
 // ทดสอบระบบเสียง Phase 4 โดยไม่เรียก TTS จริง: npx tsx scripts/test-audio.ts
 // ใช้ SQLite จริง (node:sqlite) แทน D1, R2 จำลองในหน่วยความจำ และ fetch จำลองสำหรับ Provider
+import { onRequestPost as login } from '../functions/api/login'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { buildProduction } from '../shared/director'
 import {
-  applyTiming, buildScript, castMembers, defaultSettings, lineHash, planMusic, planSfx, prepareLine, sanitizeSettings, speechParts,
+  applyNarrationTiming, applyTiming, buildScript, planNarration, castMembers, defaultSettings, lineHash, planMusic, planSfx, prepareLine, sanitizeSettings, speechParts,
   type LineRequest,
 } from '../shared/audio'
 import { onRequestGet as getConfig } from '../functions/api/voice/config'
@@ -24,14 +25,18 @@ const plan = {
   })),
 }
 const req = { topic: 'ถ้าดวงจันทร์หายไป', genre: 'whatif' as const, voice: 'male' as const, music: 'auto', brand: '' }
-const { production } = buildProduction(plan, req)
+const built = buildProduction(plan, req).production
+// Director ใหม่บังคับผู้บรรยายคนเดียว: ทดสอบโหมดพากย์ทีละช็อตแบบเดิมด้วย Production เก่าที่ยังมีผู้พูดเป็นตัวละคร
+assert.ok(built.timeline.every((t) => t.speaker === 'narrator'))
+const production = { ...built, timeline: built.timeline.map((t, i) => ({ ...t, speaker: i % 3 === 0 ? 'boy' : 'narrator' })) }
 const before = JSON.stringify(production)
 
 // ── 1) ตรรกะบริสุทธิ์ ──
 assert.deepEqual(speechParts('ถ้าคืนนี้ | ดวงจันทร์หายไป'), ['ถ้าคืนนี้', 'ดวงจันทร์หายไป'])
 assert.deepEqual(speechParts('… | #'), [])
 assert.deepEqual(castMembers(production).map((c) => c.key), ['narrator', 'boy'])
-const settings = defaultSettings()
+assert.equal(defaultSettings().narration, true)
+const settings = { ...defaultSettings(), narration: false, pace: 'normal' as const }
 const script = buildScript(production, settings, 'azure')
 assert.equal(script.length, 24)
 assert.equal(script[5].request, null) // ช็อต "…" ไม่มีเสียง
@@ -56,6 +61,35 @@ assert.equal(t.timeline[0].end - t.timeline[0].start, production.timeline[0].end
 assert.ok(t.meta.duration > production.meta.duration)
 t.timeline.forEach((x, i, arr) => i && assert.equal(x.start, arr[i - 1].end))
 assert.equal(t.scenes.at(-1)!.end, t.timeline.at(-1)!.end)
+
+// ── โหมดบรรยายต่อเนื่อง: ผู้บรรยายคนเดียว ไฟล์เสียงยาว ──
+const nset = defaultSettings()
+const nscript = buildScript(production, nset, 'azure')
+assert.ok(nscript.length >= 1 && nscript.length < production.timeline.length) // รวมหลายช็อตเป็นท่อนเดียว
+assert.ok(nscript.every((l) => l.speaker === 'narrator' && l.request!.narrator && l.request!.flow)) // เสียงเดียว ไม่มีตัวละคร
+assert.equal(new Set(nscript.map((l) => l.request!.voice)).size, 1)
+assert.ok(nscript.every((l) => l.request!.text.length <= 270))
+assert.ok(nscript.every((l) => l.request!.mood === 'calm')) // น้ำเสียงคงที่ทั้งเรื่อง
+assert.deepEqual(nscript.flatMap((l) => l.shots!.map((x) => x.id)), production.timeline.map((t) => t.id)) // ครบทุกช็อต ตามลำดับ
+nscript.forEach((l) => prepareLine(l.request)) // ผ่านการตรวจของ Backend
+const flowP = prepareLine(nscript[0].request), pausedP = prepareLine({ ...nscript[0].request, flow: false })
+assert.ok(flowP.prosody.pauseMs < pausedP.prosody.pauseMs) // หยุดพักสั้นกว่า = ลื่นกว่า
+assert.notEqual(await lineHash(flowP), await lineHash(pausedP))
+const durs = nscript.map((l) => 4 + (l.shots?.length ?? 1) * 2)
+assert.equal(planNarration(nscript, () => undefined), null) // ยังไม่ครบ = ยังไม่จัดเวลา
+const plan2 = planNarration(nscript, (i) => durs[i])!
+assert.equal(Object.keys(plan2.starts).length, production.timeline.length)
+const ordered = production.timeline.map((x) => plan2.starts[x.id])
+ordered.forEach((v, i) => i && assert.ok(v >= ordered[i - 1]))
+assert.ok(Math.abs(plan2.total - (durs.reduce((a, b) => a + b, 0) + 0.06 * (durs.length - 1))) < 0.01)
+const nt = applyNarrationTiming(production, plan2)
+assert.equal(nt.timeline[0].start, 0)
+nt.timeline.forEach((x, i, arr) => i && assert.equal(x.start, arr[i - 1].end)) // ไม่มีช่องว่างระหว่างช็อต
+assert.ok(nt.meta.duration >= 0.25 + plan2.total) // ภาพยาวครอบคลุมเสียงทั้งหมด
+assert.equal(nt.scenes.at(-1)!.end, nt.timeline.at(-1)!.end)
+assert.equal(JSON.stringify(production), JSON.stringify({ ...production })) // ไม่แก้ต้นฉบับ
+assert.equal(sanitizeSettings({ narration: false }).narration, false)
+assert.equal(sanitizeSettings({}).narration, true)
 
 // ดนตรี/SFX ตรง Scene
 const music = planMusic(production, 'auto')
@@ -93,8 +127,11 @@ const PID = '11111111-1111-1111-1111-111111111111'
 await db.prepare('INSERT INTO projects VALUES (?,?,?,?,?,?)').bind(PID, 't', 'whatif', 24, 'now', JSON.stringify(production)).run()
 
 const env: any = { ADMIN_KEY: 'code', DB: db, AUDIO, TTS_ALLOW_MOCK: '1', TTS_DAILY_CHARS: '500', AZURE_SPEECH_KEY: 'SECRET-KEY-123', AZURE_SPEECH_REGION: 'southeastasia' }
+const signIn = await login({ env, params: {}, request: new Request('http://x/api/login', { method: 'POST', body: JSON.stringify({ key: 'code' }) }) })
+assert.equal(signIn.status, 200)
+const session = signIn.headers.get('set-cookie')!.split(';')[0]
 const call = (fn: any, path: string, init: RequestInit & { code?: string } = {}, params: Record<string, string> = {}, e = env) =>
-  fn({ env: e, params, request: new Request('http://x' + path, { ...init, headers: { 'x-access-key': init.code ?? 'code' } }) })
+  fn({ env: e, params, request: new Request('http://x' + path, { ...init, headers: { cookie: init.code ? `noar_session=${init.code}` : session } }) })
 const post = (fn: any, body: unknown, e = env, code?: string) => call(fn, '/', { method: 'POST', body: JSON.stringify(body), code }, {}, e)
 const line = (over: Partial<LineRequest> = {}): LineRequest => ({ ...script[1].request!, voice: 'mock:low', ...over })
 
