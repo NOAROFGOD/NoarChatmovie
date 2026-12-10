@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Download, Save, Trash2 } from 'lucide-react'
-import { deleteProject, getCode, listProjects, loadProject, saveDraft, toDraft, type ProjectRow } from '../api'
+import { deleteProject, listProjects, loadProject, saveDraft, toDraft, type ProjectRow } from '../api'
 import { useDraft } from '../store'
 import { Button, Card, Field } from './ui'
 
@@ -59,7 +59,7 @@ export function SavedProjects() {
   }
   const refresh = () => run(async () => setRows((await listProjects()).projects))
   useEffect(() => {
-    if (getCode()) refresh()
+    refresh()
   }, [])
 
   return (

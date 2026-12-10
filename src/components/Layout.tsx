@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from './ui'
+import { RANK, useSession } from './LoginGate'
 
 interface Item {
   to: string
@@ -24,7 +25,7 @@ interface Item {
 }
 
 const groups: { title: string; items: Item[] }[] = [
-  { title: 'ภาพรวม', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+  { title: 'ภาพรวม', items: [{ to: '/', label: 'หน้าหลัก', icon: LayoutDashboard, end: true }] },
   {
     title: 'สร้างสรรค์',
     items: [
@@ -60,6 +61,17 @@ function Brand() {
         <div className="font-display text-base font-semibold text-white">Paper Story</div>
         <div className="text-[11px] tracking-widest text-gold-400">STUDIO</div>
       </div>
+    </div>
+  )
+}
+
+function Account() {
+  const { me, logout } = useSession()
+  return (
+    <div className="mt-8 rounded-xl border border-ink-700 p-3">
+      <div className="truncate text-sm text-white">{me.name}</div>
+      <div className="text-[11px] tracking-wider text-gold-400">{RANK[me.plan]}</div>
+      <button onClick={logout} className="mt-2 text-xs text-ink-300 underline">ออกจากระบบ</button>
     </div>
   )
 }
@@ -114,6 +126,7 @@ export default function Layout() {
       <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-ink-700/70 bg-ink-900/80 p-5 backdrop-blur lg:block">
         <Brand />
         <Nav />
+        <Account />
       </aside>
 
       {/* Mobile top bar */}
@@ -144,6 +157,7 @@ export default function Layout() {
               </button>
             </div>
             <Nav onNavigate={() => setOpen(false)} />
+            <Account />
           </div>
         </div>
       )}

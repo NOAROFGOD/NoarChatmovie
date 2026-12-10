@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from 'react'
-import { AlertTriangle, Loader2, Music, Play, RefreshCw, Save, Sparkles, Volume2, VolumeX, Mic } from 'lucide-react'
+import { AlertTriangle, Loader2, Music, Play, Download, RefreshCw, Save, Sparkles, Volume2, VolumeX, Mic } from 'lucide-react'
 import {
   DELIVERIES, DELIVERY_LABEL, MUSIC_CHOICES, MUSIC_LABEL, PACES, PACE_LABEL, VOICES, castMembers, defaultVoice, overruns, parseVoiceId,
   type AudioSettings, type VoiceInfo,
@@ -62,7 +62,7 @@ function Cast({ a, production }: { a: Audio; production: Production }) {
   const s = a.settings
   return (
     <div className="space-y-3">
-      {castMembers(production).map((m) => {
+      {castMembers(production).filter((m) => !a.settings.narration || m.key === 'narrator').map((m) => {
         const entry = s.cast[m.key]
         const auto = a.provider ? defaultVoice(a.provider, m.gender) : ''
         const voice = entry?.voice || ''
@@ -98,14 +98,16 @@ function Lines({ a }: { a: Audio }) {
     <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
       {a.script.map((l) => {
         const c: Clip = a.clips[l.index] ?? { state: l.request ? 'checking' : 'none' }
-        const over = c.state === 'ready' && c.duration ? overruns(l.slot, c.duration) : false
+        const over = !a.settings.narration && c.state === 'ready' && c.duration ? overruns(l.slot, c.duration) : false
         return (
           <div key={l.index} className="flex items-start gap-2 rounded-lg border border-ink-700/70 p-2">
             <span className="mt-0.5 w-6 shrink-0 text-[10px] text-ink-400">#{l.index + 1}</span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-400">
                 <span className="text-ink-200">{l.label}</span><span>· {l.mood}</span>
-                {c.duration ? <span>· {c.duration.toFixed(1)}s / {l.slot.toFixed(1)}s</span> : <span>· ช่อง {l.slot.toFixed(1)}s</span>}
+                {a.settings.narration
+                  ? c.duration ? <span>· {c.duration.toFixed(1)}s · {l.shots?.length ?? 1} ช็อต</span> : <span>· {l.shots?.length ?? 1} ช็อต</span>
+                  : c.duration ? <span>· {c.duration.toFixed(1)}s / {l.slot.toFixed(1)}s</span> : <span>· ช่อง {l.slot.toFixed(1)}s</span>}
               </div>
               <div className="line-clamp-2 text-xs text-ink-100">{l.text.replace(/\|/g, ' ')}</div>
               {c.error && <div className="mt-0.5 text-[11px] text-red-300">{c.error}</div>}
@@ -186,8 +188,9 @@ export default function AudioPanel({ a, base }: { a: Audio; base: Production }) 
       </div>
 
       <div className="divide-y divide-ink-700 border-y border-ink-700">
-        <Toggle checked={s.autoFit} onChange={(v) => a.patch({ autoFit: v })} label="เร่งจังหวะอัตโนมัติให้พูดทันช็อต" hint="เร่งได้ไม่เกิน 25% (เปลี่ยนค่านี้ = สร้างเสียงใหม่เฉพาะบรรทัดที่ได้รับผล)" />
-        <Toggle checked={s.retime} onChange={(v) => a.patch({ retime: v })} label="ขยายช็อตตามความยาวเสียงจริง" hint="ใช้เฉพาะตอนพรีวิว ไม่แก้ Production JSON ที่บันทึก" />
+        <Toggle checked={s.narration} onChange={(v) => a.patch({ narration: v })} label="ผู้บรรยายคนเดียว เสียงยาวไฟล์เดียวทั้งเรื่อง" hint="อ่านบททุกช็อตต่อเนื่องด้วยเสียงเดียว ภาพจะเปลี่ยนตามเสียงให้อัตโนมัติ (ปิด = พากย์ทีละช็อตแบบเดิม)" />
+        {!s.narration && <Toggle checked={s.autoFit} onChange={(v) => a.patch({ autoFit: v })} label="เร่งจังหวะอัตโนมัติให้พูดทันช็อต" hint="เร่งได้ไม่เกิน 25% (เปลี่ยนค่านี้ = สร้างเสียงใหม่เฉพาะบรรทัดที่ได้รับผล)" />}
+        {!s.narration && <Toggle checked={s.retime} onChange={(v) => a.patch({ retime: v })} label="ขยายช็อตตามความยาวเสียงจริง" hint="ใช้เฉพาะตอนพรีวิว ไม่แก้ Production JSON ที่บันทึก" />}
         <Toggle checked={s.sfx} onChange={(v) => a.patch({ sfx: v })} label="เสียงประกอบ (SFX) ตามฉาก" />
         <Toggle checked={s.ambience} onChange={(v) => a.patch({ ambience: v })} label="เสียงบรรยากาศ (นก จิ้งหรีด น้ำ ลม)" />
       </div>
@@ -197,20 +200,21 @@ export default function AudioPanel({ a, base }: { a: Audio; base: Production }) 
           <Button onClick={a.cancel}>หยุดสร้าง</Button>
         ) : (
           <Button variant="primary" icon={Sparkles} disabled={!a.providerReady || !a.missing.length} onClick={() => a.generate()}>
-            {a.missing.length ? `สร้างเสียงที่ยังไม่มี (${a.missing.length} บรรทัด · ${chars} ตัวอักษร)` : 'เสียงครบแล้ว'}
+            {a.missing.length ? (s.narration ? `สร้างเสียงบรรยายทั้งเรื่อง (${a.missing.length} ท่อน · ${chars} ตัวอักษร)` : `สร้างเสียงที่ยังไม่มี (${a.missing.length} บรรทัด · ${chars} ตัวอักษร)`) : 'เสียงครบแล้ว'}
           </Button>
         )}
+        {s.narration && <Button icon={Download} disabled={!a.narration?.track} onClick={a.downloadNarration}>ดาวน์โหลดเสียงบรรยาย (.wav)</Button>}
         <Button icon={Save} onClick={a.save}>บันทึกการตั้งค่าเสียง</Button>
         <Button size="sm" icon={RefreshCw} aria-label="โหลดสถานะบริการเสียงใหม่" onClick={a.refreshConfig} />
       </div>
       {q && <p className="text-[11px] text-ink-400">โควตาวันนี้ {q.chars.toLocaleString()} / {q.limit.toLocaleString()} ตัวอักษร · บรรทัดที่เคยสร้างแล้วใช้ cache ไม่เสียซ้ำ</p>}
 
       <details className="group rounded-xl border border-ink-700 p-3">
-        <summary className="cursor-pointer text-sm text-white">เสียงตัวละคร ({castMembers(base).length})</summary>
+        <summary className="cursor-pointer text-sm text-white">{s.narration ? 'เสียงผู้บรรยาย' : `เสียงตัวละคร (${castMembers(base).length})`}</summary>
         <div className="mt-3"><Cast a={a} production={base} /></div>
       </details>
       <details className="rounded-xl border border-ink-700 p-3" open>
-        <summary className="flex cursor-pointer items-center gap-2 text-sm text-white"><Music size={14} />บทพูดตามช็อต ({a.script.length})</summary>
+        <summary className="flex cursor-pointer items-center gap-2 text-sm text-white"><Music size={14} />{s.narration ? `บทบรรยาย (${a.script.length} ท่อน)` : `บทพูดตามช็อต (${a.script.length})`}</summary>
         <div className="mt-3"><Lines a={a} /></div>
       </details>
     </Card>

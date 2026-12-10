@@ -1,112 +1,144 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { authHeaders, call, getCode, setCode } from '../api'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { SESSION_LOST, call } from '../api'
+import { Modal } from './Modal'
 
-type Me = { name: string; plan: string; limit: number; used: number; announce: string }
-type Row = { id: string; name: string; plan: string; quota: number; expires: string | null; banned: number }
+export type Usage = { used: number; limit: number | null }
+export type Notice = { id: string; t: string; title: string; text: string; level: 'info' | 'warn' | 'promo' }
+export type Me = {
+  name: string
+  plan: 'admin' | 'free' | 'plus'
+  hint: string | null
+  created: string | null
+  activated: string | null
+  expires: string | null
+  today: string
+  usage: { clip: Usage; ai: Usage; tts: Usage }
+  notices: Notice[]
+}
+
+export const RANK = { admin: 'ADMIN', plus: 'PLUS+', free: 'FREE' } as const
+export const NOTICE_ICON = { info: '📢', warn: '⚠️', promo: '🎁' } as const
+
+type Session = { me: Me; refresh: () => Promise<void>; logout: () => void }
+const Ctx = createContext<Session | null>(null)
+export const useSession = () => useContext(Ctx)!
+
+const SEEN = 'noar-seen-notices'
+const readSeen = (): string[] => {
+  try { return JSON.parse(localStorage.getItem(SEEN) ?? '[]') } catch { return [] }
+}
 
 export default function LoginGate({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
-  const [key, setKey] = useState(getCode())
+  const [booting, setBooting] = useState(true)
+  const [welcome, setWelcome] = useState('')
+  const [key, setKey] = useState('')
   const [msg, setMsg] = useState('')
-  const [admin, setAdmin] = useState(false)
-  const [movies, setMovies] = useState<{ id: string; size: number }[] | null>(null)
-  const showMovies = () => call<{ movies: { id: string; size: number }[] }>('/api/movies').then((r) => setMovies(r.movies)).catch((e) => setMsg(e.message))
-  const download = async (id: string) => {
-    const r = await fetch(`/api/movies/${id}`, { headers: authHeaders() }).catch(() => null)
-    if (!r?.ok) return setMsg('ดาวน์โหลดไม่สำเร็จ')
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(await r.blob())
-    a.download = `${id}.mp4`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
-  }
+  const [busy, setBusy] = useState(false)
+  const [seen, setSeen] = useState(readSeen)
+
+  const refresh = useCallback(() => call<Me>('/api/me').then(setMe).catch(() => {}), [])
+
+  useEffect(() => {
+    const lost = (e: Event) => { setMe((old) => { if (old) setMsg((e as CustomEvent<string>).detail); return null }) }
+    window.addEventListener(SESSION_LOST, lost)
+    refresh().finally(() => setBooting(false))
+    return () => window.removeEventListener(SESSION_LOST, lost)
+  }, [refresh])
+
+  // เช็กทุกนาที: แจ้งเตือนใหม่ / คีย์ถูกลบ ระงับ หรือหมดอายุ
+  const signedIn = !!me
+  useEffect(() => {
+    if (!signedIn) return
+    const t = setInterval(() => { if (!document.hidden) refresh() }, 60_000)
+    return () => clearInterval(t)
+  }, [signedIn, refresh])
+
   const login = async () => {
-    setCode(key.trim())
-    try { setMe(await call<Me>('/api/me')); setMsg('') } catch (e) { setMsg((e as Error).message) }
+    if (!key.trim()) return setMsg('กรุณากรอก License Key')
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await call<{ name: string }>('/api/login', 'POST', { key: key.trim() })
+      const profile = await call<Me>('/api/me')
+      setKey('')
+      setWelcome(r.name)
+      setTimeout(() => { setMe(profile); setWelcome('') }, 1600)
+    } catch (e) {
+      setMsg((e as Error).message)
+    }
+    setBusy(false)
   }
-  useEffect(() => { if (getCode()) login() }, [])
-  if (!me)
+  const logout = () => {
+    call('/api/logout', 'POST').catch(() => {}).finally(() => location.assign('/'))
+  }
+
+  const fresh = me?.notices.find((n) => !seen.includes(n.id))
+  const dismiss = (id: string) => {
+    const next = [...seen, id].slice(-100)
+    setSeen(next)
+    try { localStorage.setItem(SEEN, JSON.stringify(next)) } catch { /* จำเฉพาะรอบนี้ */ }
+  }
+
+  if (booting) return <main className="grid min-h-screen place-items-center text-sm text-ink-300">กำลังโหลด…</main>
+
+  if (welcome)
     return (
-      <main className="flex min-h-screen flex-col bg-ink-800">
-        <div className="relative flex flex-1 flex-col justify-end overflow-hidden p-7">
-          <div aria-hidden className="absolute inset-0 opacity-20" style={{ background: 'repeating-linear-gradient(135deg,#d9dce1 0 6px,transparent 6px 22px)' }} />
-          <div className="relative mb-4 grid h-16 w-16 place-items-center rounded-2xl border-4 border-ink-100 font-display text-3xl font-extrabold text-white">N</div>
-          <h1 className="relative font-display text-6xl font-extrabold leading-none text-ink-100">NOAR<br />STUDIO<span className="text-gold-400">.</span></h1>
-        </div>
-        <form className="space-y-4 rounded-t-[2rem] bg-ink-100 p-7 pb-10 text-ink-800" onSubmit={(e) => { e.preventDefault(); login() }}>
-          <label className="block text-sm font-medium" htmlFor="key">Access Key</label>
-          <input id="key" className="min-h-[52px] w-full rounded-xl border-2 border-ink-800/15 bg-white px-4 text-base outline-none focus:border-gold-400" type="password" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="min-h-[52px] w-full rounded-xl bg-gold-400 text-lg font-semibold text-white active:bg-gold-600">เข้าสู่ระบบ</button>
-          <p role="alert" className="min-h-[20px] text-sm text-red-700">{msg}</p>
-        </form>
+      <main role="status" className="grid min-h-screen place-content-center bg-ink-800 p-6 text-center">
+        <div className="font-display text-3xl tracking-[0.4em] text-ink-400">WELCOME</div>
+        <div className="my-3 break-words font-display text-6xl font-extrabold text-white sm:text-8xl">{welcome}</div>
+        <div className="text-sm text-ink-400">กำลังเข้าสู่ระบบ…</div>
       </main>
     )
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs text-ink-300">
-        <span>{me.name} ({me.plan}){me.plan !== 'admin' && ` เรนเดอร์แล้ว ${me.used}/${me.limit} ตอนเข้าระบบ`}</span>
-        {me.plan === 'admin' && <button className="underline" onClick={() => setAdmin(!admin)}>{admin ? 'กลับสตูดิโอ' : 'จัดการผู้ใช้'}</button>}
-        <button className="underline" onClick={() => { setCode(''); location.reload() }}>ออกจากระบบ</button>
-        <button className="underline" onClick={() => (movies ? setMovies(null) : showMovies())}>คลิปบน R2</button>
-        <span role="alert" className="text-red-300">{msg}</span>
-        {movies && (movies.length ? movies.map((m) => <button key={m.id} className="w-full text-left underline" onClick={() => download(m.id)}>ดาวน์โหลด {m.id} ({(m.size / 1e6).toFixed(1)} MB)</button>) : <p className="w-full">ยังไม่มีคลิปที่สำรองไว้</p>)}
-        {me.announce && <p role="status" className="w-full text-gold-300">{me.announce}</p>}
-      </div>
-      {admin ? <Admin /> : children}
-    </>
-  )
-}
 
-function Admin() {
-  const [rows, setRows] = useState<Row[]>([])
-  const [f, setF] = useState({ name: '', plan: 'free', quota: 20, expires: '' })
-  const [news, setNews] = useState('')
-  const [out, setOut] = useState('')
-  const load = () => call<{ users: Row[] }>('/api/admin').then((r) => setRows(r.users)).catch((e) => setOut(e.message))
-  const send = async (body: object) => {
-    try {
-      const r = await call<{ key?: string }>('/api/admin', 'POST', body)
-      setOut(r.key ? `Key ใหม่ (คัดลอกตอนนี้ แสดงครั้งเดียว): ${r.key}` : 'บันทึกแล้ว')
-      load()
-    } catch (e) { setOut((e as Error).message) }
-  }
-  useEffect(() => { load() }, [])
-  const edit = (id: string, p: Partial<Row>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...p } : r)))
-  const plans = <><option value="free">Free</option><option value="plus">Plus+</option></>
-  const card = 'space-y-3 rounded-2xl border border-ink-700 bg-ink-800 p-4'
-  const btn = 'min-h-[48px] w-full rounded-xl bg-gold-400 font-semibold text-white'
-  const stats = [['ผู้ใช้', rows.length], ['Plus+', rows.filter((r) => r.plan === 'plus').length], ['ถูกแบน', rows.filter((r) => r.banned).length]] as const
+  if (!me)
+    return (
+      <main
+        className="flex min-h-screen flex-col items-center bg-ink-800 px-4 py-8"
+        style={{ backgroundImage: 'radial-gradient(60% 35% at 15% 25%,rgba(255,90,31,.38),transparent 70%),radial-gradient(70% 35% at 70% 85%,rgba(255,90,31,.16),transparent 70%)' }}
+      >
+        <h1 className="font-display text-5xl font-extrabold italic tracking-wide text-white">
+          NOAR<span className="text-gold-400">Studio</span>
+        </h1>
+        <div className="flex w-full flex-1 items-center justify-center py-8">
+          <form
+            className="w-full max-w-md space-y-4 rounded-3xl border border-white/10 bg-ink-950/80 p-7 shadow-glow backdrop-blur"
+            onSubmit={(e) => { e.preventDefault(); login() }}
+          >
+            <div>
+              <h2 className="text-2xl font-bold text-white">เข้าสู่ระบบ</h2>
+              <p className="text-sm text-ink-400">ใส่ License Key</p>
+            </div>
+            <input
+              className="h-14 w-full rounded-xl border border-white/10 bg-white/10 px-4 text-lg tracking-wider text-white outline-none focus:border-gold-400 focus:ring-4 focus:ring-gold-400/20"
+              type="password"
+              aria-label="License Key"
+              placeholder="License Key"
+              autoComplete="current-password"
+              maxLength={200}
+              value={key}
+              onChange={(e) => { setKey(e.target.value); setMsg('') }}
+            />
+            <p role="alert" className="min-h-[20px] text-sm text-red-300">{msg}</p>
+            <button disabled={busy} className="h-13 min-h-[52px] w-full rounded-xl bg-gradient-to-r from-gold-400 to-gold-300 text-lg font-bold text-white disabled:opacity-60">
+              {busy ? 'กำลังตรวจสอบ…' : 'เข้าสู่ระบบ'}
+            </button>
+            <p className="text-center text-xs text-ink-400">ยังไม่มีคีย์? ติดต่อผู้ดูแลระบบ</p>
+          </form>
+        </div>
+        <footer className="text-xs text-ink-500">© NOARStudio</footer>
+      </main>
+    )
+
   return (
-    <section className="mx-auto max-w-3xl space-y-4 p-4 text-sm text-ink-100">
-      <h1 className="font-display text-3xl font-extrabold text-white">ผู้ดูแล<span className="text-gold-400">.</span></h1>
-      <div className="grid grid-cols-3 gap-3">
-        {stats.map(([k, v]) => <div key={k} className="rounded-2xl bg-ink-100 p-3 text-ink-800"><div className="font-display text-3xl font-extrabold">{v}</div>{k}</div>)}
-      </div>
-      {out && <p role="status" className="select-all break-all rounded-xl border border-gold-400 p-3 text-gold-300">{out}</p>}
-      <div className={card}>
-        <h2 className="font-semibold text-white">สร้าง Key ใหม่</h2>
-        <input className="field" placeholder="ชื่อผู้ใช้" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <select className="field" aria-label="แพ็กเกจ" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>{plans}</select>
-        {f.plan === 'plus' && <label className="block">โควตาต่อวัน<input className="field" type="number" value={f.quota} onChange={(e) => setF({ ...f, quota: +e.target.value })} /></label>}
-        <label className="block">วันหมดอายุ<input className="field" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></label>
-        <button className={btn} onClick={() => send({ action: 'create', ...f })}>สร้าง Key</button>
-      </div>
-      {rows.map((r) => (
-        <details key={r.id} className={card}>
-          <summary className="cursor-pointer text-white">{r.name} · {r.plan}{r.banned ? ' · ถูกแบน' : ''}</summary>
-          <input className="field" aria-label="ชื่อ" value={r.name} onChange={(e) => edit(r.id, { name: e.target.value })} />
-          <select className="field" aria-label="แพ็กเกจ" value={r.plan} onChange={(e) => edit(r.id, { plan: e.target.value })}>{plans}</select>
-          <input className="field" type="number" aria-label="โควตา" value={r.quota} onChange={(e) => edit(r.id, { quota: +e.target.value })} />
-          <input className="field" type="date" aria-label="วันหมดอายุ" value={r.expires ?? ''} onChange={(e) => edit(r.id, { expires: e.target.value })} />
-          <label className="flex items-center gap-2"><input type="checkbox" checked={!!r.banned} onChange={(e) => edit(r.id, { banned: +e.target.checked })} /> แบน</label>
-          <button className={btn} onClick={() => send({ action: 'update', ...r })}>บันทึก</button>
-        </details>
-      ))}
-      <div className={card}>
-        <h2 className="font-semibold text-white">ประกาศถึงผู้ใช้</h2>
-        <textarea className="field" placeholder="เว้นว่างเพื่อลบประกาศ" value={news} onChange={(e) => setNews(e.target.value)} />
-        <button className={btn} onClick={() => send({ action: 'announce', text: news })}>ส่งประกาศ</button>
-      </div>
-    </section>
+    <Ctx.Provider value={{ me, refresh, logout }}>
+      {children}
+      {fresh && (
+        <Modal title={`${NOTICE_ICON[fresh.level]} ${fresh.title}`} onClose={() => dismiss(fresh.id)}>
+          <p className="whitespace-pre-line break-words text-sm text-ink-200">{fresh.text}</p>
+          <button className="min-h-[44px] w-full rounded-xl bg-gold-400 font-semibold text-white" onClick={() => dismiss(fresh.id)}>รับทราบ</button>
+        </Modal>
+      )}
+    </Ctx.Provider>
   )
 }
