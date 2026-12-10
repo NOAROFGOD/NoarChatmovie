@@ -45,6 +45,13 @@ export interface Shot {
   items: string[]
   view: 'wide' | 'mid' | 'close' | 'face'
   cam: 'still' | 'push' | 'pull' | 'left' | 'right' | 'drift'
+  key?: string
+  move?: 'none' | 'left' | 'right'
+  card?: { title: string; lines: string[] }
+  intent?: string
+  action?: string
+  lighting?: string
+  atmosphere?: string
 }
 
 export interface Draft {
