@@ -7,6 +7,7 @@ import { previewProduction } from '../api'
 import { characters, scenes } from '../data/mock'
 import { SaveBar } from '../components/ProjectTools'
 import AudioPanel, { AudioBoundary } from '../components/AudioPanel'
+import ExportPanel from '../components/ExportPanel'
 import { useAudio } from '../audio/useAudio'
 import { useDraft } from '../store'
 import type { Shot } from '../types'
@@ -109,6 +110,10 @@ export default function MovieStudio() {
 
           <AudioBoundary>
             <AudioPanel a={audio} base={base!} />
+          </AudioBoundary>
+
+          <AudioBoundary>
+            <ExportPanel audio={audio} title={draft.title} projectId={draft.projectId ?? 'draft'} base={base} />
           </AudioBoundary>
 
           <Card className="p-5">

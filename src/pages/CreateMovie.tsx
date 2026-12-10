@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, Wand2 } from 'lucide-react'
 import { Button, Card, Field, PageHeader, Segmented, cn } from '../components/ui'
-import { generate, getCode, setCode, toDraft } from '../api'
+import { generate, toDraft } from '../api'
 import { genres } from '../data/mock'
 import { useDraft } from '../store'
 import type { Genre } from '../types'
@@ -24,19 +24,17 @@ export default function CreateMovie() {
   const { draft, setDraft } = useDraft()
   const [genre, setGenre] = useState<Genre>(draft.genre)
   const [topic, setTopic] = useState('')
-  const [code, setCodeInput] = useState(getCode())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [voice, setVoice] = useState<'male' | 'female'>(draft.voice)
   const [music, setMusic] = useState(draft.music)
 
   const selected = genres.find((g) => g.id === genre)!
-  const ready = topic.trim().length > 3 && code.length > 0 && !busy
+  const ready = topic.trim().length > 3 && !busy
 
   const submit = async () => {
     setBusy(true)
     setError('')
-    setCode(code)
     try {
       const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand })
       setDraft(toDraft(r.id, r.production))
@@ -141,14 +139,11 @@ export default function CreateMovie() {
                 <div className="flex justify-between"><dt>ดนตรี</dt><dd className="text-white">{musics.find((m) => m.v === music)?.l}</dd></div>
                 <div className="flex justify-between"><dt>ขนาด</dt><dd className="text-white">1080×1920</dd></div>
               </dl>
-              <Field label="รหัสเข้าสตูดิโอ">
-                <input className="field" type="password" value={code} onChange={(e) => setCodeInput(e.target.value)} />
-              </Field>
               <Button variant="primary" icon={Wand2} className="w-full" disabled={!ready} onClick={submit}>
                 {busy ? 'AI กำลังเขียนบท…' : 'ให้ AI สร้างบท'} <ArrowRight size={16} />
               </Button>
               {error && <p role="alert" className="text-center text-xs text-red-300">{error}</p>}
-              {!ready && !busy && <p className="text-center text-xs text-ink-400">ใส่หัวข้ออย่างน้อย 4 ตัวอักษร และรหัสเข้าสตูดิโอ</p>}
+              {!ready && !busy && <p className="text-center text-xs text-ink-400">ใส่หัวข้ออย่างน้อย 4 ตัวอักษร</p>}
             </div>
           </Card>
         </div>
