@@ -4,12 +4,13 @@ import { ChevronLeft, ChevronRight, Cpu, Pause, Play } from 'lucide-react'
 import { Button, Card, Field, PageHeader, cn } from '../components/ui'
 import { ShotPreview } from '../components/Shared'
 import { characters, scenes } from '../data/mock'
+import { SaveBar } from '../components/ProjectTools'
 import { useDraft } from '../store'
 import type { Shot } from '../types'
 
 const views: Shot['view'][] = ['wide', 'mid', 'close', 'face']
-const cams: Shot['cam'][] = ['static', 'push', 'pull', 'pan']
-const camLabel: Record<Shot['cam'], string> = { static: 'นิ่ง', push: 'ซูมเข้า', pull: 'ซูมออก', pan: 'แพน' }
+const cams: Shot['cam'][] = ['still', 'push', 'pull', 'left', 'right', 'drift']
+const camLabel: Record<Shot['cam'], string> = { still: 'นิ่ง', push: 'ซูมเข้า', pull: 'ซูมออก', left: 'แพนซ้าย', right: 'แพนขวา', drift: 'ลอยช้าๆ' }
 const viewLabel: Record<Shot['view'], string> = { wide: 'กว้าง', mid: 'กลาง', close: 'ใกล้', face: 'ใบหน้า' }
 
 export default function MovieStudio() {
@@ -55,7 +56,7 @@ export default function MovieStudio() {
     updateShot(shot.id, { items: has ? shot.items.filter((x) => x !== id) : [...shot.items, id] })
   }
 
-  const secPerShot = total ? draft.duration / total : 0
+  const secPerShot = shot.sec ?? (total ? draft.duration / total : 0)
 
   return (
     <>
@@ -68,6 +69,8 @@ export default function MovieStudio() {
           </Button>
         }
       />
+
+      <SaveBar />
 
       <div className="grid gap-6 lg:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_340px]">
         {/* Preview */}

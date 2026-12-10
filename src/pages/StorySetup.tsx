@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Field, PageHeader, cn } from '../components/ui'
 import { genres, scenes } from '../data/mock'
+import { SaveBar } from '../components/ProjectTools'
 import { useDraft } from '../store'
 import type { Genre } from '../types'
 
@@ -29,6 +30,8 @@ export default function StorySetup() {
           </Button>
         }
       />
+
+      <SaveBar />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <div className="space-y-6">
@@ -108,6 +111,14 @@ export default function StorySetup() {
                       ))}
                     </select>
                   </div>
+                  {s.sec !== undefined && (
+                    <div className="mt-2 shrink-0 text-right text-[11px] text-ink-400">
+                      {s.sec.toFixed(1)} วิ
+                      {s.speaker && s.speaker !== 'narrator' && (
+                        <div className="text-iris-300">{draft.production?.characters.find((c) => c.model === s.speaker)?.name}</div>
+                      )}
+                    </div>
+                  )}
                   <button
                     onClick={() => removeShot(s.id)}
                     aria-label="ลบช็อต"

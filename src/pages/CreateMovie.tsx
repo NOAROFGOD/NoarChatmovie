@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, Wand2 } from 'lucide-react'
-import { Button, Card, Field, PageHeader, Segmented, cn, MockNote } from '../components/ui'
+import { Button, Card, Field, PageHeader, Segmented, cn } from '../components/ui'
+import { generate, getCode, setCode, toDraft } from '../api'
 import { genres } from '../data/mock'
 import { useDraft } from '../store'
 import type { Genre } from '../types'
@@ -20,26 +21,31 @@ const musics = [
 
 export default function CreateMovie() {
   const nav = useNavigate()
-  const { draft, patch } = useDraft()
+  const { draft, setDraft } = useDraft()
   const [genre, setGenre] = useState<Genre>(draft.genre)
   const [topic, setTopic] = useState('')
-  const [duration, setDuration] = useState(draft.duration)
+  const [code, setCodeInput] = useState(getCode())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [voice, setVoice] = useState<'male' | 'female'>(draft.voice)
   const [music, setMusic] = useState(draft.music)
 
   const selected = genres.find((g) => g.id === genre)!
-  const ready = topic.trim().length > 3
+  const ready = topic.trim().length > 3 && code.length > 0 && !busy
 
-  const submit = () => {
-    patch({
-      genre,
-      topic,
-      title: topic.trim().slice(0, 60),
-      duration,
-      voice,
-      music,
-    })
-    nav('/story')
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    setCode(code)
+    try {
+      const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand })
+      setDraft(toDraft(r.id, r.production))
+      if (r.warnings.length) console.warn(r.warnings)
+      nav('/story')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'เกิดข้อผิดพลาด')
+      setBusy(false)
+    }
   }
 
   return (
@@ -87,17 +93,14 @@ export default function CreateMovie() {
               <textarea
                 className="field min-h-[92px] resize-y"
                 placeholder="เช่น ถ้าโลกหยุดหมุน 1 วินาที จะเกิดอะไรขึ้น"
+                maxLength={300}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
               />
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="ความยาวคลิป">
-                <Segmented
-                  value={duration}
-                  onChange={setDuration}
-                  options={[30, 45, 60, 90].map((n) => ({ value: n, label: `${n} วิ` }))}
-                />
+                <div className="field">120 วินาที</div>
               </Field>
               <Field label="เสียงบรรยาย">
                 <Segmented
@@ -133,18 +136,21 @@ export default function CreateMovie() {
             <div className="space-y-3 p-5 text-sm">
               <div className="font-display text-lg font-semibold text-white">{selected.name}</div>
               <dl className="space-y-2 text-ink-300">
-                <div className="flex justify-between"><dt>ความยาว</dt><dd className="text-white">{duration} วินาที</dd></div>
+                <div className="flex justify-between"><dt>ความยาว</dt><dd className="text-white">120 วินาที</dd></div>
                 <div className="flex justify-between"><dt>เสียง</dt><dd className="text-white">{voice === 'male' ? 'ชาย' : 'หญิง'}</dd></div>
                 <div className="flex justify-between"><dt>ดนตรี</dt><dd className="text-white">{musics.find((m) => m.v === music)?.l}</dd></div>
                 <div className="flex justify-between"><dt>ขนาด</dt><dd className="text-white">1080×1920</dd></div>
               </dl>
+              <Field label="รหัสเข้าสตูดิโอ">
+                <input className="field" type="password" value={code} onChange={(e) => setCodeInput(e.target.value)} />
+              </Field>
               <Button variant="primary" icon={Wand2} className="w-full" disabled={!ready} onClick={submit}>
-                สร้างบทตัวอย่าง <ArrowRight size={16} />
+                {busy ? 'AI กำลังเขียนบท…' : 'ให้ AI สร้างบท'} <ArrowRight size={16} />
               </Button>
-              {!ready && <p className="text-center text-xs text-ink-400">ใส่หัวข้ออย่างน้อย 4 ตัวอักษร</p>}
+              {error && <p role="alert" className="text-center text-xs text-red-300">{error}</p>}
+              {!ready && !busy && <p className="text-center text-xs text-ink-400">ใส่หัวข้ออย่างน้อย 4 ตัวอักษร และรหัสเข้าสตูดิโอ</p>}
             </div>
           </Card>
-          <MockNote />
         </div>
       </div>
     </>

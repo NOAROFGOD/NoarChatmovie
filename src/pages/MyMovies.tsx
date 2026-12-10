@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { Button, Chip, PageHeader } from '../components/ui'
 import { MovieCard } from '../components/Shared'
+import { SavedProjects } from '../components/ProjectTools'
 import { genres, movies } from '../data/mock'
 
 const filters = [
@@ -41,6 +42,9 @@ export default function MyMovies() {
           </Button>
         }
       />
+
+      <SavedProjects />
+      <h3 className="mb-3 text-sm text-ink-400">ตัวอย่าง (ข้อมูลจำลอง)</h3>
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-72">
