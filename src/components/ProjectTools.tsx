@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Download, Save, Trash2 } from 'lucide-react'
-import { deleteProject, getCode, listProjects, loadProject, saveDraft, setCode, toDraft, type ProjectRow } from '../api'
+import { deleteProject, getCode, listProjects, loadProject, saveDraft, toDraft, type ProjectRow } from '../api'
 import { useDraft } from '../store'
 import { Button, Card, Field } from './ui'
 
@@ -45,7 +45,6 @@ export function SaveBar() {
 export function SavedProjects() {
   const nav = useNavigate()
   const { setDraft } = useDraft()
-  const [code, setInput] = useState(getCode())
   const [rows, setRows] = useState<ProjectRow[]>([])
   const [status, setStatus] = useState('')
 
@@ -67,9 +66,6 @@ export function SavedProjects() {
     <Card className="mb-8 space-y-3 p-5">
       <h3 className="font-medium text-white">โปรเจกต์ที่บันทึกไว้</h3>
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="รหัสเข้าสตูดิโอ">
-          <input className="field" type="password" value={code} onChange={(e) => { setInput(e.target.value); setCode(e.target.value) }} />
-        </Field>
         <Button onClick={refresh}>โหลดรายการ</Button>
       </div>
       <p role="status" className="text-sm text-ink-300">{status}</p>
