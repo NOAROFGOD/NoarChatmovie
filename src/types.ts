@@ -32,16 +32,24 @@ export interface Scene {
   to: string
 }
 
+import type { Production } from '../shared/director'
+
 export interface Shot {
+  sec?: number
+  scene?: string
+  mood?: string
+  speaker?: string
   id: string
   say: string
   bg: string
   items: string[]
   view: 'wide' | 'mid' | 'close' | 'face'
-  cam: 'static' | 'push' | 'pull' | 'pan'
+  cam: 'still' | 'push' | 'pull' | 'left' | 'right' | 'drift'
 }
 
 export interface Draft {
+  projectId?: string
+  production?: Production
   title: string
   genre: Genre
   topic: string

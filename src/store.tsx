@@ -28,7 +28,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         bg: last ? last.bg : 'field_day',
         items: [],
         view: 'mid',
-        cam: 'static',
+        cam: 'still',
       }
       return { ...d, shots: [...d.shots, next] }
     })
