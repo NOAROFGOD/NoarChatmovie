@@ -39,6 +39,8 @@ export interface PlanShot {
   mood: string
   speaker: string // 'narrator' หรือรหัสโมเดลของตัวละครในช็อต
   say: string
+  move?: 'none' | 'left' | 'right'
+  card?: { title: string; lines: string[] }
 }
 export interface Plan {
   title: string
@@ -95,8 +97,10 @@ export function buildMessages(req: DirectorRequest) {
     {
       role: 'system',
       content: `คุณคือผู้กำกับหนังการ์ตูนกระดาษตัดแนวตั้ง เขียนภาษาไทย ตอบเป็น JSON ตาม schema เท่านั้น
-- ยาว ${DURATION} วินาที จำนวน 28 ช็อต ช็อตละ 3-6 วินาที (sec) แบ่งเป็น 6-8 ฉาก (scene = ชื่อฉากสั้นๆ ช็อตในฉากเดียวกันใช้ชื่อและ bg เดียวกัน)
+- ยาว ${DURATION} วินาที จำนวน 28 ช็อต ช็อตละ 3-6 วินาที (sec) แบ่งเป็น 18-24 ฉาก บทพูดต่อเนื่องเป็นเรื่องเดียวกันทุกช็อต (scene = ชื่อฉากสั้นๆ ช็อตในฉากเดียวกันใช้ชื่อและ bg เดียวกัน)
 - say = หนึ่งประโยคสั้น ไม่เกิน 50 ตัวอักษร ห้ามมีเครื่องหมาย |
+- move = "left" หรือ "right" ให้ตัวละครเดินในช็อต (ราว 8-10 ช็อต) นอกนั้น "none"
+- cardTitle และ cardLines คือการ์ดข้อมูลบนจอ ใส่เฉพาะ 6-8 ช็อต ไม่เกิน 3 บรรทัด บรรทัดละไม่เกิน 24 ตัวอักษร
 - speaker = "narrator" หรือรหัสตัวละครที่อยู่ใน items ของช็อตนั้น ให้มีบทพูดตัวละครอย่างน้อย 6 ช็อต
 - characters ไม่เกิน 5 ตัว หนึ่งรหัสต่อหนึ่งตัวละคร ใช้ชื่อเดิมตลอดเรื่อง
 - items ไม่เกิน 3 ต่อช็อต สลับ view และ cam ช็อตแรกต้องชวนสงสัย ช็อตท้ายสรุปหรือถามคนดู
@@ -127,7 +131,7 @@ export const PLAN_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          sec: { type: 'number' }, scene: str, bg: en(BGS),
+          sec: { type: 'number' }, move: en(['none', 'left', 'right']), cardTitle: str, cardLines: { type: 'array', items: str, maxItems: 3 }, scene: str, bg: en(BGS),
           items: { type: 'array', items: en(ITEMS), maxItems: 3 },
           view: en(VIEWS), cam: en(CAMS), mood: en(MOODS), speaker: str, say: str,
         },
@@ -195,7 +199,10 @@ export function normalizePlan(raw: unknown, minShots: number) {
       speaker = 'narrator'
     }
     const sec = Number(s.sec)
+    const lines = (Array.isArray(s.cardLines) ? s.cardLines : []).map((x) => text(x, 28)).filter(Boolean).slice(0, 3)
     shots.push({
+      move: pick(s.move, ['none', 'left', 'right'] as const, 'none'),
+      ...(lines.length ? { card: { title: text(s.cardTitle, 24), lines } } : {}),
       sec: Number.isFinite(sec) ? Math.min(8, Math.max(2, sec)) : 4,
       scene: text(s.scene, 60) || prev?.scene || 'ฉากเปิด',
       bg: BGS.includes(s.bg as string) ? (s.bg as string) : prev?.bg || 'field_day',
@@ -261,14 +268,21 @@ export function buildProduction(raw: unknown, req: DirectorRequest, minShots = M
     voice: { gender: req.voice },
     music: req.music,
     post: { caption: plan.caption, hashtags: plan.hashtags },
-    shots: timeline.map((t) => ({
+    shots: timeline.map((t, i) => ({
+      ...(t.card ? { card: t.card } : {}),
       say: splitCaption(t.say),
       bg: t.bg,
       items: t.items.map((m) => {
         if (!PEOPLE.includes(m)) return m
+        // ตัวละครตัวแรกของช็อตเป็นคนเดิน; เข้าฉากใหม่ให้เดินเข้าจากข้างจอ
+        const lead = m === t.items.find((x) => PEOPLE.includes(x)) && !SOLEMN_MODELS.includes(m)
+        const motion = !lead ? {}
+          : t.move && t.move !== 'none' ? { to: t.move }
+          : i > 0 && t.scene !== timeline[i - 1].scene ? { in: i % 2 ? 'left' : 'right' } : {}
         const mood = SOLEMN_MODELS.includes(m) && !SOLEMN_MOODS.includes(t.mood) ? 'calm' : t.mood
         const item = `${m}:${mood}`
-        return m === t.speaker ? { m, mood, talk: true, tag: plan.characters.find((c) => c.model === m)?.name } : item
+        return m === t.speaker ? { m, mood, talk: true, tag: plan.characters.find((c) => c.model === m)?.name, ...motion }
+          : Object.keys(motion).length ? { m, mood: item.split(':')[1], ...motion } : item
       }),
       view: t.view,
       cam: t.cam,
