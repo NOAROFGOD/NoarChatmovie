@@ -7,7 +7,7 @@ export const ASSISTANT_MODEL = '@cf/google/gemma-4-26b-a4b-it' // Assistant Dire
 export const ASSISTANT_MAX_TOKENS = 5000
 export const SCHEMA_VERSION = 'noar.production/1'
 export const DURATION = 120
-export const MAX_TOKENS = 6000
+export const MAX_TOKENS = 8000
 export const MIN_AI_SHOTS = 20
 export const MAX_SHOTS = 36
 
@@ -224,15 +224,53 @@ export function applyDirection(plan: Plan, raw: unknown) {
   return { plan: { ...plan, shots }, applied }
 }
 
+/** กู้ JSON ที่ถูกตัดกลางคัน (ชนเพดาน token): ตัดทิ้งส่วนที่เขียนไม่จบ แล้วปิดวงเล็บให้ครบ */
+function repairJson(src: string): unknown {
+  const start = src.indexOf('{')
+  if (start < 0) return undefined
+  const t = src.slice(start)
+  const stack: string[] = []
+  let inStr = false, esc = false
+  let safe = -1 // ตำแหน่งสุดท้ายที่ตัดแล้วยังเป็นค่าที่ครบ (หลัง } หรือ ] ที่ปิดแล้ว)
+  let safeStack: string[] = []
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === '"') inStr = false
+      continue
+    }
+    if (c === '"') inStr = true
+    else if (c === '{') stack.push('}')
+    else if (c === '[') stack.push(']')
+    else if (c === '}' || c === ']') {
+      stack.pop()
+      safe = i + 1
+      safeStack = [...stack]
+    }
+  }
+  if (safe < 0) return undefined
+  const body = t.slice(0, safe).replace(/,\s*$/, '')
+  try {
+    return JSON.parse(body + safeStack.reverse().join(''))
+  } catch {
+    return undefined
+  }
+}
+
 /** ดึง JSON จากผลลัพธ์ของ Workers AI (รูปแบบ response เดิม หรือแบบ choices ของ GLM/Gemma) */
 export function readAiResponse(result: unknown): unknown {
   const o = isObj(result) ? (result as any) : undefined
   const r: unknown = o?.response ?? o?.choices?.[0]?.message?.content
   if (isObj(r)) return r
   if (typeof r === 'string') {
+    const cleaned = r.replace(/^\s*```(?:json)?|```\s*$/g, '')
     try {
-      return JSON.parse(r.replace(/^\s*```(?:json)?|```\s*$/g, ''))
+      return JSON.parse(cleaned)
     } catch {
+      const fixed = repairJson(cleaned)
+      if (fixed !== undefined) return fixed
       throw new DirectorError('ai_invalid_json', 'AI ตอบ JSON ไม่ครบหรือผิดรูปแบบ ลองกดสร้างใหม่')
     }
   }
