@@ -110,7 +110,7 @@ async function encodeAac(L: Float32Array, R: Float32Array, ctrl: Control | null,
   let asc: Uint8Array | null = null
   let fail: unknown = null
   const enc = new w.AudioEncoder({
-    output: (c: EncodedAudioChunk, m?: EncodedAudioChunkMetadata) => {
+    output: (c: any, m?: any) => {
       const d = m?.decoderConfig?.description
       if (d && !asc) asc = new Uint8Array(d instanceof ArrayBuffer ? d.slice(0) : (d as ArrayBufferView).buffer.slice((d as ArrayBufferView).byteOffset, (d as ArrayBufferView).byteOffset + (d as ArrayBufferView).byteLength))
       const data = new Uint8Array(c.byteLength)
@@ -160,7 +160,7 @@ export async function measureAacDelay(): Promise<number | null> {
     const pcm: Float32Array[] = []
     let fail: unknown = null
     const dec = new w.AudioDecoder({
-      output: (ad: AudioData) => { const f = new Float32Array(ad.numberOfFrames); ad.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); pcm.push(f); ad.close() },
+      output: (ad: any) => { const f = new Float32Array(ad.numberOfFrames); ad.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); pcm.push(f); ad.close() },
       error: (e: unknown) => { fail = e },
     })
     dec.configure({ ...cfg, description: asc })
@@ -395,7 +395,7 @@ export async function runRealtime(
     if (fs.warn) warnings.push(fs.warn)
     await ac.resume().catch(() => {})
     const buf = ac.createBuffer(OUT.channels, mixed.channels[0].length, OUT.sampleRate)
-    mixed.channels.forEach((c, i) => buf.copyToChannel(c as Float32Array<ArrayBuffer>, i))
+    mixed.channels.forEach((c, i) => buf.copyToChannel(c as any, i))
     mixed.channels.length = 0
     const dest = ac.createMediaStreamDestination()
     src = ac.createBufferSource()
