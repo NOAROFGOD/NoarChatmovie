@@ -1,16 +1,26 @@
 import { DirectorError, type Production } from '../shared/director'
+import type { TtsEnv } from './tts/types'
 
-interface Stmt {
+export interface Stmt {
   bind(...v: unknown[]): Stmt
   run(): Promise<unknown>
   first<T>(): Promise<T | null>
   all<T>(): Promise<{ results: T[] }>
 }
-export interface Env {
+export interface R2Object { body: ReadableStream; size: number; httpEtag: string }
+export interface R2Bucket {
+  put(key: string, value: ArrayBuffer, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
+  get(key: string): Promise<R2Object | null>
+  head(key: string): Promise<unknown | null>
+}
+export interface Env extends TtsEnv {
   AI?: { run(model: string, input: unknown): Promise<unknown> }
   DB?: { prepare(sql: string): Stmt }
+  AUDIO?: R2Bucket // Cloudflare R2 เก็บไฟล์เสียง (Phase 4)
   STUDIO_ACCESS_CODE?: string
   DAILY_LIMIT?: string
+  TTS_DAILY_CHARS?: string
+  TTS_PROVIDER?: string
 }
 export type Ctx = { request: Request; env: Env; params: Record<string, string> }
 
