@@ -93,9 +93,9 @@ export default function CreateMovie() {
         </Button>
         {busy && (
           <div role="status" className="space-y-1.5 text-xs text-ink-300">
-            <Progress value={shots ? Math.min(95, 10 + (shots / 28) * 85) : 5} />
+            <Progress value={shots ? Math.min(95, 10 + (shots / 24) * 85) : 5} />
             <p className="text-center">
-              {!shots ? 'กำลังวางโครงเรื่อง' : shots < 28 ? `เขียนแล้ว ${shots} จากประมาณ 28 ช็อต` : 'กำลังตรวจและบันทึกบท'} ({secs} วินาที)
+              {!shots ? 'กำลังวางโครงเรื่อง' : shots < 24 ? `เขียนแล้ว ${shots} จากประมาณ 24 ช็อต` : 'กำลังตรวจและบันทึกบท'} ({secs} วินาที)
             </p>
           </div>
         )}
