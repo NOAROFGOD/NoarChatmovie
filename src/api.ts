@@ -1,4 +1,4 @@
-import type { DirectorRequest, Plan, Production } from '../shared/director'
+import { buildProduction, type DirectorRequest, type Plan, type Production } from '../shared/director'
 import type { Draft } from './types'
 
 const KEY = 'studio-code'
@@ -9,12 +9,22 @@ export const setCode = (v: string) => {
   try { sessionStorage.setItem(KEY, v) } catch { /* ใช้ต่อได้โดยไม่จำรหัส */ }
 }
 
-async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export class ApiError extends Error {
+  code: string
+  constructor(message: string, code = 'error') {
+    super(message)
+    this.code = code
+  }
+}
+
+export const authHeaders = () => ({ 'x-studio-code': encodeURIComponent(getCode()) })
+
+export async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch(path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'x-studio-code': encodeURIComponent(getCode()) },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(150_000),
     })
@@ -22,7 +32,7 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
     throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้หรือหมดเวลา ตรวจ My Movies ก่อนกดสร้างซ้ำ')
   }
   const data = await res.json().catch(() => null)
-  if (!res.ok || !data) throw new Error(data?.error?.message ?? `เซิร์ฟเวอร์ตอบผิดพลาด (${res.status})`)
+  if (!res.ok || !data) throw new ApiError(data?.error?.message ?? `เซิร์ฟเวอร์ตอบผิดพลาด (${res.status})`, data?.error?.code)
   return data as T
 }
 
@@ -53,14 +63,14 @@ export function toDraft(id: string, p: Production): Draft {
   }
 }
 
-export function saveDraft(d: Draft) {
-  const plan: Plan = {
-    title: d.title,
+export function draftToPlan(d: Draft): Plan {
+  return {
+    title: d.title || 'ยังไม่มีชื่อ',
     hook: d.hook,
     tone: d.tone,
     caption: d.caption,
     hashtags: d.hashtags,
-    characters: d.production!.characters,
+    characters: d.production?.characters ?? [],
     shots: d.shots.map((s) => ({
       sec: s.sec ?? 4,
       scene: s.scene ?? '',
@@ -70,9 +80,18 @@ export function saveDraft(d: Draft) {
       cam: s.cam,
       mood: s.mood ?? 'calm',
       speaker: s.speaker ?? 'narrator',
-      say: s.say,
+      say: s.say.trim() || '…',
     })),
   }
+}
+
+/** Production ของสิ่งที่กำลังแก้อยู่ ใช้เล่นพรีวิว (คำนวณในเครื่อง ไม่เรียก AI) */
+export function previewProduction(d: Draft) {
+  const meta = { topic: d.topic, genre: d.genre, voice: d.voice, music: d.music, brand: d.brand }
+  return buildProduction(draftToPlan(d), d.production?.meta ?? meta, 1).production
+}
+
+export function saveDraft(d: Draft) {
   const meta = { ...d.production!.meta, genre: d.genre }
-  return call<{ id: string; production: Production; warnings: string[] }>(`/api/projects/${d.projectId}`, 'PUT', { meta, plan })
+  return call<{ id: string; production: Production; warnings: string[] }>(`/api/projects/${d.projectId}`, 'PUT', { meta, plan: draftToPlan(d) })
 }

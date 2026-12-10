@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Draft, Shot } from './types'
 import { initialDraft } from './data/mock'
 
@@ -11,10 +11,29 @@ interface DraftCtx {
   removeShot: (id: string) => void
 }
 
+const KEY = 'noar-draft'
+function restore(): Draft {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) ?? '')
+    if (Array.isArray(d?.shots) && d.shots.every((s: any) => typeof s?.say === 'string' && Array.isArray(s.items))) return d
+  } catch { /* ยังไม่เคยบันทึก */ }
+  return initialDraft
+}
+
 const Ctx = createContext<DraftCtx | null>(null)
 
 export function DraftProvider({ children }: { children: ReactNode }) {
-  const [draft, setDraft] = useState<Draft>(initialDraft)
+  const [draft, setDraft] = useState<Draft>(restore)
+
+  // Autosave ลงเครื่อง เปิดใหม่ทำต่อได้
+  useEffect(() => {
+    const save = () => {
+      try { localStorage.setItem(KEY, JSON.stringify(draft)) } catch { /* บันทึกในเครื่องไม่ได้ */ }
+    }
+    const t = setTimeout(save, 500)
+    window.addEventListener('pagehide', save)
+    return () => { clearTimeout(t); window.removeEventListener('pagehide', save) }
+  }, [draft])
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
   const updateShot = (id: string, p: Partial<Shot>) =>
