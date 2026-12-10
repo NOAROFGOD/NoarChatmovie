@@ -1,4 +1,4 @@
-import { MAX_TOKENS, MODEL, PLAN_SCHEMA, buildMessages, buildProduction, parseRequest, readAiResponse } from '../../shared/director'
+import { DirectorError, MAX_TOKENS, MODEL, PLAN_SCHEMA, buildMessages, buildProduction, parseRequest, readAiResponse } from '../../shared/director'
 import { consume, today } from '../../server/auth'
 import { HttpError, guard, json, readJson, saveProject } from '../../server/lib'
 
@@ -22,11 +22,19 @@ export const onRequestPost = guard(async ({ request, env, user }, db) => {
       max_tokens: MAX_TOKENS,
       temperature: 0.5,
     })
-    built = buildProduction(readAiResponse(result), req)
   } catch (e) {
     console.error('Workers AI', e)
     await refund()
-    throw new HttpError(502, 'ai_failed', 'เรียก Workers AI ไม่สำเร็จ (โมเดลไม่พร้อม หรือ Neurons หมด)')
+    const detail = String(e instanceof Error ? e.message : e).slice(0, 200)
+    throw new HttpError(502, 'ai_failed', `เรียก Workers AI ไม่สำเร็จ: ${detail}`)
+  }
+  try {
+    built = buildProduction(readAiResponse(result), req)
+  } catch (e) {
+    console.error('AI plan', e)
+    await refund()
+    if (e instanceof DirectorError) throw new HttpError(502, 'ai_bad_plan', e.message)
+    throw e
   }
 
   const { production, warnings } = built
