@@ -114,12 +114,6 @@ export default function Layout() {
       <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-ink-700/70 bg-ink-900/80 p-5 backdrop-blur lg:block">
         <Brand />
         <Nav />
-        <div className="mt-10 rounded-xl border border-ink-700 bg-ink-800/60 p-4">
-          <div className="text-xs font-medium text-white">โหมดข้อมูลจำลอง</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            AI Director ใช้งานได้ ส่วนเรนเดอร์และข้อมูลอื่นยังเป็นตัวอย่าง
-          </p>
-        </div>
       </aside>
 
       {/* Mobile top bar */}

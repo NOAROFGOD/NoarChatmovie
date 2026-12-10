@@ -254,10 +254,3 @@ export function Chip({
   )
 }
 
-export function MockNote() {
-  return (
-    <div className="rounded-xl border border-dashed border-ink-600 bg-ink-850/60 px-4 py-2.5 text-xs text-ink-300">
-      โหมดข้อมูลจำลอง — ยังไม่เชื่อม AI / API / ระบบเรนเดอร์จริง
-    </div>
-  )
-}

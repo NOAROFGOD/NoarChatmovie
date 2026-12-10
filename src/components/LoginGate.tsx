@@ -27,11 +27,18 @@ export default function LoginGate({ children }: { children: ReactNode }) {
   useEffect(() => { if (getCode()) login() }, [])
   if (!me)
     return (
-      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-3 p-6">
-        <h1 className="text-2xl font-semibold text-white">เข้าสู่ Noar</h1>
-        <input className="field" type="password" aria-label="Access Key" placeholder="Access Key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && login()} />
-        <button className="rounded-xl bg-gold-300 p-3 font-medium text-black" onClick={login}>เข้าสู่ระบบ</button>
-        <p role="alert" className="text-sm text-red-300">{msg}</p>
+      <main className="flex min-h-screen flex-col bg-ink-800">
+        <div className="relative flex flex-1 flex-col justify-end overflow-hidden p-7">
+          <div aria-hidden className="absolute inset-0 opacity-20" style={{ background: 'repeating-linear-gradient(135deg,#d9dce1 0 6px,transparent 6px 22px)' }} />
+          <div className="relative mb-4 grid h-16 w-16 place-items-center rounded-2xl border-4 border-ink-100 font-display text-3xl font-extrabold text-white">N</div>
+          <h1 className="relative font-display text-6xl font-extrabold leading-none text-ink-100">NOAR<br />STUDIO<span className="text-gold-400">.</span></h1>
+        </div>
+        <form className="space-y-4 rounded-t-[2rem] bg-ink-100 p-7 pb-10 text-ink-800" onSubmit={(e) => { e.preventDefault(); login() }}>
+          <label className="block text-sm font-medium" htmlFor="key">Access Key</label>
+          <input id="key" className="min-h-[52px] w-full rounded-xl border-2 border-ink-800/15 bg-white px-4 text-base outline-none focus:border-gold-400" type="password" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="min-h-[52px] w-full rounded-xl bg-gold-400 text-lg font-semibold text-white active:bg-gold-600">เข้าสู่ระบบ</button>
+          <p role="alert" className="min-h-[20px] text-sm text-red-700">{msg}</p>
+        </form>
       </main>
     )
   return (
@@ -66,28 +73,40 @@ function Admin() {
   useEffect(() => { load() }, [])
   const edit = (id: string, p: Partial<Row>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...p } : r)))
   const plans = <><option value="free">Free</option><option value="plus">Plus+</option></>
+  const card = 'space-y-3 rounded-2xl border border-ink-700 bg-ink-800 p-4'
+  const btn = 'min-h-[48px] w-full rounded-xl bg-gold-400 font-semibold text-white'
+  const stats = [['ผู้ใช้', rows.length], ['Plus+', rows.filter((r) => r.plan === 'plus').length], ['ถูกแบน', rows.filter((r) => r.banned).length]] as const
   return (
-    <section className="space-y-3 p-4 text-sm text-white">
-      <p role="status" className="break-all text-gold-300">{out}</p>
-      <div className="grid gap-2 sm:grid-cols-5">
+    <section className="mx-auto max-w-3xl space-y-4 p-4 text-sm text-ink-100">
+      <h1 className="font-display text-3xl font-extrabold text-white">ผู้ดูแล<span className="text-gold-400">.</span></h1>
+      <div className="grid grid-cols-3 gap-3">
+        {stats.map(([k, v]) => <div key={k} className="rounded-2xl bg-ink-100 p-3 text-ink-800"><div className="font-display text-3xl font-extrabold">{v}</div>{k}</div>)}
+      </div>
+      {out && <p role="status" className="select-all break-all rounded-xl border border-gold-400 p-3 text-gold-300">{out}</p>}
+      <div className={card}>
+        <h2 className="font-semibold text-white">สร้าง Key ใหม่</h2>
         <input className="field" placeholder="ชื่อผู้ใช้" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <select className="field" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>{plans}</select>
-        <input className="field" type="number" aria-label="โควตา Plus+ ต่อวัน" value={f.quota} onChange={(e) => setF({ ...f, quota: +e.target.value })} />
-        <input className="field" type="date" aria-label="วันหมดอายุ" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} />
-        <button className="underline" onClick={() => send({ action: 'create', ...f })}>สร้าง Key</button>
+        <select className="field" aria-label="แพ็กเกจ" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>{plans}</select>
+        {f.plan === 'plus' && <label className="block">โควตาต่อวัน<input className="field" type="number" value={f.quota} onChange={(e) => setF({ ...f, quota: +e.target.value })} /></label>}
+        <label className="block">วันหมดอายุ<input className="field" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></label>
+        <button className={btn} onClick={() => send({ action: 'create', ...f })}>สร้าง Key</button>
       </div>
       {rows.map((r) => (
-        <div key={r.id} className="grid gap-2 border-t border-ink-700 pt-3 sm:grid-cols-6">
-          <input className="field" value={r.name} onChange={(e) => edit(r.id, { name: e.target.value })} />
-          <select className="field" value={r.plan} onChange={(e) => edit(r.id, { plan: e.target.value })}>{plans}</select>
-          <input className="field" type="number" value={r.quota} onChange={(e) => edit(r.id, { quota: +e.target.value })} />
-          <input className="field" type="date" value={r.expires ?? ''} onChange={(e) => edit(r.id, { expires: e.target.value })} />
-          <label><input type="checkbox" checked={!!r.banned} onChange={(e) => edit(r.id, { banned: +e.target.checked })} /> แบน</label>
-          <button className="underline" onClick={() => send({ action: 'update', ...r })}>บันทึก</button>
-        </div>
+        <details key={r.id} className={card}>
+          <summary className="cursor-pointer text-white">{r.name} · {r.plan}{r.banned ? ' · ถูกแบน' : ''}</summary>
+          <input className="field" aria-label="ชื่อ" value={r.name} onChange={(e) => edit(r.id, { name: e.target.value })} />
+          <select className="field" aria-label="แพ็กเกจ" value={r.plan} onChange={(e) => edit(r.id, { plan: e.target.value })}>{plans}</select>
+          <input className="field" type="number" aria-label="โควตา" value={r.quota} onChange={(e) => edit(r.id, { quota: +e.target.value })} />
+          <input className="field" type="date" aria-label="วันหมดอายุ" value={r.expires ?? ''} onChange={(e) => edit(r.id, { expires: e.target.value })} />
+          <label className="flex items-center gap-2"><input type="checkbox" checked={!!r.banned} onChange={(e) => edit(r.id, { banned: +e.target.checked })} /> แบน</label>
+          <button className={btn} onClick={() => send({ action: 'update', ...r })}>บันทึก</button>
+        </details>
       ))}
-      <textarea className="field" placeholder="ประกาศถึงผู้ใช้ (เว้นว่างเพื่อลบ)" value={news} onChange={(e) => setNews(e.target.value)} />
-      <button className="underline" onClick={() => send({ action: 'announce', text: news })}>ส่งประกาศ</button>
+      <div className={card}>
+        <h2 className="font-semibold text-white">ประกาศถึงผู้ใช้</h2>
+        <textarea className="field" placeholder="เว้นว่างเพื่อลบประกาศ" value={news} onChange={(e) => setNews(e.target.value)} />
+        <button className={btn} onClick={() => send({ action: 'announce', text: news })}>ส่งประกาศ</button>
+      </div>
     </section>
   )
 }
