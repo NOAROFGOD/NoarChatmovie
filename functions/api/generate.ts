@@ -1,8 +1,8 @@
-import { DirectorError, MAX_TOKENS, MODEL, PLAN_SCHEMA, buildMessages, buildProduction, parseRequest, readAiResponse } from '../../shared/director'
+import { ASSISTANT_MAX_TOKENS, ASSISTANT_MODEL, DirectorError, MAX_TOKENS, MODEL, PLAN_SCHEMA, buildAssistantMessages, buildMessages, buildProduction, normalizePlan, MIN_AI_SHOTS, parseRequest, readAiResponse } from '../../shared/director'
 import { consume, today } from '../../server/auth'
 import { HttpError, guard, json, readJson, saveProject } from '../../server/lib'
 
-// POST /api/generate — เรียก AI หนึ่งครั้งต่อคำขอ ไม่ retry อัตโนมัติ
+// POST /api/generate — GLM เขียนบท แล้ว Gemma กำกับภาพ (อย่างละหนึ่งครั้ง ไม่ retry อัตโนมัติ)
 export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db) => {
   const req = parseRequest(await readJson(request, 4_000))
   if (!env.AI) throw new HttpError(503, 'not_configured', 'ยังไม่ได้ผูก Workers AI (binding ชื่อ AI)')
@@ -24,13 +24,30 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
     try {
       let result: unknown = await env.AI!.run(MODEL, {
         messages: buildMessages(req),
-        guided_json: PLAN_SCHEMA,
+        response_format: { type: 'json_schema', json_schema: { name: 'plan', schema: PLAN_SCHEMA } },
+        chat_template_kwargs: { enable_thinking: false },
+        max_completion_tokens: MAX_TOKENS,
         max_tokens: MAX_TOKENS,
         temperature: 0.5,
         stream: true,
       })
       if (result instanceof ReadableStream) result = { response: await readStream(result, (shots) => send({ shots })) }
-      const { production, warnings } = buildProduction(readAiResponse(result), req)
+      const raw = readAiResponse(result)
+      const { plan } = normalizePlan(raw, MIN_AI_SHOTS, req.brief, true) // ตรวจบทก่อน จะได้ไม่เสีย Neurons กับบทที่ใช้ไม่ได้
+      let direction: unknown = {}
+      try {
+        direction = readAiResponse(await env.AI!.run(ASSISTANT_MODEL, {
+          messages: buildAssistantMessages(plan),
+          response_format: { type: 'json_object' },
+          chat_template_kwargs: { enable_thinking: false },
+          max_completion_tokens: ASSISTANT_MAX_TOKENS,
+          max_tokens: ASSISTANT_MAX_TOKENS,
+          temperature: 0.4,
+        }))
+      } catch (e) {
+        console.error('Assistant Director', e) // บทของ GLM ยังใช้ได้
+      }
+      const { production, warnings } = buildProduction(raw, req, MIN_AI_SHOTS, direction, true)
       const id = crypto.randomUUID()
       let saved = true
       try {
