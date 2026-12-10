@@ -309,6 +309,11 @@ export async function runWebCodecs(
       pending.sort((a, b) => a.ts - b.ts)
       // กันภาพเหลื่อม: ทุกเฟรมต้องออกครบและเวลาตรงกับที่ป้อน
       if (pending.length !== to - from) throw new Error(`เข้ารหัสภาพได้ ${pending.length} จาก ${to - from} เฟรม`)
+      // บางเบราว์เซอร์ปัดเวลาคลาดเล็กน้อย: ยอมได้ไม่เกินครึ่งเฟรมแล้วตั้งกลับให้ตรง Timeline
+      for (let k = 0; k < pending.length; k++) {
+        const want = Math.round(((from + k) * 1e6) / fps)
+        if (Math.abs(pending[k].ts - want) < 5e5 / fps) pending[k].ts = want
+      }
       for (let k = 0; k < pending.length; k++) if (pending[k].ts !== Math.round(((from + k) * 1e6) / fps)) throw new Error('เวลาเฟรมที่เข้ารหัสไม่ตรง Timeline')
       await store.putChunk({
         key: `${job.id}:v:${String(seg).padStart(5, '0')}`, jobId: job.id, data: cat(pending.map((p) => p.data)).buffer as ArrayBuffer,
