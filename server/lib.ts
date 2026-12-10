@@ -25,7 +25,7 @@ export interface Env extends TtsEnv {
   TTS_DAILY_CHARS?: string
   TTS_PROVIDER?: string
 }
-export type Ctx = { request: Request; env: Env; params: Record<string, string>; user?: User }
+export type Ctx = { request: Request; env: Env; params: Record<string, string>; user?: User; waitUntil: (p: Promise<unknown>) => void }
 
 export const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
