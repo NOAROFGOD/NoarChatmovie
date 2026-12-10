@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Wand2 } from 'lucide-react'
-import { Button, Card, Field, PageHeader, Segmented, Toggle } from '../components/ui'
+import { Button, Card, Field, PageHeader, Progress, Segmented, Toggle } from '../components/ui'
 import { generate, toDraft } from '../api'
 import { genres } from '../data/mock'
 import { useDraft } from '../store'
@@ -43,14 +43,23 @@ export default function CreateMovie() {
   const [music, setMusic] = useState(draft.music)
 
   const [advanced, setAdvanced] = useState(false)
+  const [shots, setShots] = useState(0)
+  const [secs, setSecs] = useState(0)
+  useEffect(() => {
+    if (!busy) return
+    const t = setInterval(() => setSecs((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [busy])
   const ready = topic.trim().length > 3 && !busy
 
   const submit = async () => {
     setBusy(true)
     setError('')
+    setShots(0)
+    setSecs(0)
     try {
       const r = await generate({ genre, topic: topic.trim(), voice, music, brand: draft.brand,
-        brief: [...Object.entries(advanced ? answers : {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`), advanced && extra.trim() && `ข้อมูล/ข้อห้าม: ${extra.trim()}`].filter(Boolean).join(' · ') })
+        brief: [...Object.entries(advanced ? answers : {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`), advanced && extra.trim() && `ข้อมูล/ข้อห้าม: ${extra.trim()}`].filter(Boolean).join(' · ') }, setShots)
       setDraft(toDraft(r.id, r.production))
       if (r.warnings.length) console.warn(r.warnings)
       nav('/story')
@@ -110,6 +119,14 @@ export default function CreateMovie() {
         <Button variant="primary" icon={Wand2} className="w-full" disabled={!ready} onClick={submit}>
           {busy ? 'AI กำลังเขียนบท…' : 'ให้ AI สร้างบท'}
         </Button>
+        {busy && (
+          <div role="status" className="space-y-1.5 text-xs text-ink-300">
+            <Progress value={shots ? Math.min(95, 10 + (shots / 28) * 85) : 5} />
+            <p className="text-center">
+              {!shots ? 'กำลังวางโครงเรื่อง' : shots < 28 ? `เขียนแล้ว ${shots} จากประมาณ 28 ช็อต` : 'กำลังตรวจและบันทึกบท'} ({secs} วินาที)
+            </p>
+          </div>
+        )}
         {error && <p role="alert" className="text-center text-xs text-red-300">{error}</p>}
         <p className="text-center text-xs text-ink-400">120 วินาที, 1080×1920{!ready && !busy && ' (ใส่หัวข้ออย่างน้อย 4 ตัวอักษร)'}</p>
       </div>
