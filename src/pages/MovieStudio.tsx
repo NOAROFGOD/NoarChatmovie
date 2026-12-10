@@ -116,22 +116,19 @@ export default function MovieStudio() {
             <ExportPanel audio={audio} title={draft.title} projectId={draft.projectId ?? 'draft'} base={base} />
           </AudioBoundary>
 
-          <Card className="p-5">
-            <h3 className="mb-3 text-sm font-medium text-white">ของในฉาก (แตะเพื่อเพิ่ม/เอาออก)</h3>
-            <div className="grid grid-cols-5 gap-2 sm:grid-cols-7">
-              {characters.map((c) => {
-                const on = shot.items.includes(c.id)
+          <Card className="space-y-2 p-4">
+            <Field label="ของในฉาก">
+              <select className="field" value="" onChange={(e) => e.target.value && toggleItem(e.target.value)}>
+                <option value="">+ เพิ่มของในฉาก</option>
+                {characters.filter((c) => !shot.items.includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+              </select>
+            </Field>
+            <div className="flex flex-wrap gap-1.5">
+              {shot.items.map((id) => {
+                const c = characters.find((x) => x.id === id)
                 return (
-                  <button
-                    key={c.id}
-                    onClick={() => toggleItem(c.id)}
-                    title={c.name}
-                    className={cn(
-                      'grid aspect-square place-items-center rounded-xl border text-2xl transition',
-                      on ? 'border-gold-400/70 bg-gold-400/10' : 'border-ink-700 bg-ink-850 hover:border-ink-500',
-                    )}
-                  >
-                    {c.emoji}
+                  <button key={id} type="button" onClick={() => toggleItem(id)} aria-label={`เอา ${c?.name ?? id} ออก`} className="rounded-lg border border-ink-600 px-2 py-1 text-xs">
+                    {c?.emoji} {c?.name ?? id} ✕
                   </button>
                 )
               })}
