@@ -9,6 +9,9 @@ export const LEAD = 0.25 // เสียงเริ่มหลังเริ�
 export const TAIL = 0.25 // เว้นท้ายช็อตก่อนตัดฉาก
 export const FIT_MAX = 1.25 // เร่งความเร็วอัตโนมัติสูงสุดเมื่อบทยาวเกินช็อต
 export const MAX_LINE_CHARS = 300
+export const FLOW_PAUSE_MS = 110 // หยุดพักระหว่างช็อตในโหมดบรรยายต่อเนื่อง
+export const NARRATION_CHUNK = 270 // ตัวอักษรสูงสุดต่อการเรียก TTS 1 ครั้ง (ต่ำกว่า MAX_LINE_CHARS)
+export const NARRATION_GAP = 0.06 // วินาทีเว้นระหว่างท่อนที่ต่อกัน
 const CHARS_PER_SEC = 8 // อัตราพูดภาษาไทยโดยประมาณที่ rate = 1
 
 // ───────────── ผู้ให้บริการและเสียง ─────────────
@@ -106,13 +109,15 @@ export interface LineRequest {
   pitch: number // semitone เฉพาะตัวละคร
   narrator: boolean
   fit: number | null // ความยาวช็อต (วินาที) ที่ต้องการให้พูดจบ หรือ null = ไม่บีบเวลา
+  flow?: boolean // โหมดบรรยายต่อเนื่อง: หยุดพักระหว่างท่อนสั้นลง เล่าลื่นเป็นเรื่องเดียว
 }
 
 export class AudioInputError extends Error {}
 
 export function resolveProsody(r: Omit<LineRequest, 'voice' | 'text'>, parts: string[]): Prosody {
   const [mr, mp, me] = MOOD_BASE[r.mood] ?? MOOD_BASE.calm
-  const [dr, dp, de, pause] = DELIVERY[r.delivery]
+  const [dr, dp, de, basePause] = DELIVERY[r.delivery]
+  const pause = r.flow ? Math.min(basePause, FLOW_PAUSE_MS) : basePause
   const soft = r.narrator ? 0.65 : 1 // ผู้บรรยายแสดงอารมณ์น้อยกว่าตัวละคร
   let rate = mr * dr * PACE[r.pace]
   if (r.fit && r.fit > 0) {
@@ -150,6 +155,7 @@ export function prepareLine(raw: unknown): Prepared {
       pace, delivery, fit,
       pitch: clamp(Number(r.pitch) || 0, -6, 6),
       narrator: !!r.narrator,
+      flow: r.flow === true,
     },
     parts,
   )
@@ -183,6 +189,7 @@ export interface AudioSettings {
   pace: Pace
   autoFit: boolean
   retime: boolean
+  narration: boolean // true = ผู้บรรยายคนเดียวอ่านต่อเนื่องทั้งเรื่อง เป็นไฟล์เสียงยาวไฟล์เดียว (ค่าเริ่มต้น)
   music: MusicChoice
   sfx: boolean
   ambience: boolean
@@ -192,7 +199,7 @@ export interface AudioSettings {
 }
 
 export const defaultSettings = (): AudioSettings => ({
-  v: 1, provider: 'auto', delivery: 'documentary', pace: 'normal', autoFit: true, retime: false,
+  v: 1, provider: 'auto', delivery: 'documentary', pace: 'fast', autoFit: true, retime: false, narration: true,
   music: 'inherit', sfx: true, ambience: true, cast: {},
   volume: { master: 0.9, voice: 1, music: 0.35, sfx: 0.7 },
   mute: { voice: false, music: false, sfx: false },
@@ -220,6 +227,7 @@ export function sanitizeSettings(raw: unknown): AudioSettings {
     pace: pickOf(r.pace, PACES, d.pace),
     autoFit: r.autoFit !== false,
     retime: r.retime === true,
+    narration: r.narration !== false,
     music: pickOf(r.music, MUSIC_CHOICES, d.music),
     sfx: r.sfx !== false,
     ambience: r.ambience !== false,
@@ -262,10 +270,12 @@ export interface ScriptLine {
   end: number
   slot: number
   request: LineRequest | null // null = ช็อตนี้ไม่มีเสียงอ่าน
+  shots?: { id: string; chars: number }[] // โหมดบรรยายต่อเนื่อง: ช็อตที่อยู่ในท่อนนี้ตามลำดับ
 }
 
 /** provider ที่ใช้จริงเมื่อเลือก auto (มาจาก config ของ Backend) */
 export function buildScript(p: Production, s: AudioSettings, provider: ProviderId): ScriptLine[] {
+  if (s.narration) return buildNarration(p, s, provider)
   const members = new Map(castMembers(p).map((m) => [m.key, m]))
   return p.timeline.map((t, index) => {
     const m = members.get(t.speaker) ?? members.get('narrator')!
@@ -282,6 +292,97 @@ export function buildScript(p: Production, s: AudioSettings, provider: ProviderI
         : null
     return { index, shotId: t.id, speaker: m.key, label: m.label, text: String(t.say), mood: t.mood || 'calm', start: t.start, end: t.end, slot, request }
   })
+}
+
+// ───────────── โหมดบรรยายต่อเนื่อง (ผู้บรรยายคนเดียว ไฟล์เสียงยาวไฟล์เดียว) ─────────────
+/** รวมบทของทุกช็อตเป็นบทเดียว แบ่งท่อนตามขนาดที่ TTS รับได้ แต่ละท่อนจบที่รอยต่อช็อตเสมอ แล้วนำมาต่อกันเป็นแทร็กเดียว
+ *  เสียง/น้ำเสียงเดียวตลอดเรื่อง (ไม่ใช้อารมณ์รายช็อต ไม่ใช้เสียงตัวละคร) เพื่อให้ฟังลื่นเป็นเรื่องเดียว */
+export function buildNarration(p: Production, s: AudioSettings, provider: ProviderId): ScriptLine[] {
+  const entry = s.cast.narrator
+  const gender = p.meta?.voice === 'female' ? 'female' : 'male'
+  const voice = entry?.voice || defaultVoice(provider, gender)
+  const lines: ScriptLine[] = []
+  let cur: { shots: { id: string; chars: number; text: string }[]; start: number; end: number } | null = null
+  const flush = () => {
+    if (!cur) return
+    const text = cur.shots.filter((x) => x.chars).map((x) => x.text).join(' | ')
+    const first = cur.shots[0]
+    lines.push({
+      index: lines.length, shotId: first.id, speaker: 'narrator', label: `ท่อนที่ ${lines.length + 1}`, text,
+      mood: 'calm', start: cur.start, end: cur.end, slot: Math.round((cur.end - cur.start) * 10) / 10,
+      shots: cur.shots.map(({ id, chars }) => ({ id, chars })),
+      request: text && voice
+        ? { text, voice, mood: 'calm', pace: s.pace, delivery: s.delivery, pitch: entry?.pitch ?? 0, narrator: true, fit: null, flow: true }
+        : null,
+    })
+    cur = null
+  }
+  for (const t of p.timeline) {
+    const parts = speechParts(t.say)
+    const text = parts.join(' ') // ไม่ใช้ | ภายในช็อต: อ่านต่อเนื่องไม่สะดุด
+    const chars = text.replace(/\s/g, '').length
+    const size = cur ? cur.shots.reduce((a, x) => a + x.text.length + 3, 0) : 0
+    if (cur && size + text.length > NARRATION_CHUNK) flush()
+    if (!cur) cur = { shots: [], start: t.start, end: t.end }
+    cur.shots.push({ id: t.id, chars: chars ? visible(text) : 0, text })
+    cur.end = t.end
+  }
+  flush()
+  return lines
+}
+
+export interface NarrationPlan {
+  starts: Record<string, number> // shotId -> วินาทีที่ประโยคของช็อตนั้นเริ่มในแทร็กเสียงยาว (นับจาก 0)
+  chunkStarts: number[] // เวลาเริ่มของแต่ละท่อนในแทร็กยาว
+  total: number // ความยาวแทร็กยาวทั้งหมด (วินาที)
+}
+
+/** คำนวณจุดเริ่มของแต่ละช็อตในแทร็กยาว จากความยาวเสียงจริงของแต่ละท่อน (แบ่งตามสัดส่วนตัวอักษรภายในท่อน)
+ *  คืน null ถ้ายังมีท่อนที่ไม่มีความยาว (ยังสร้างเสียงไม่ครบ) */
+export function planNarration(script: ScriptLine[], durations: (index: number) => number | undefined): NarrationPlan | null {
+  const starts: Record<string, number> = {}
+  const chunkStarts: number[] = []
+  let at = 0
+  for (const l of script) {
+    const shots = l.shots ?? [{ id: l.shotId, chars: 1 }]
+    let dur = 0
+    if (l.request) {
+      const d = durations(l.index)
+      if (d === undefined) return null
+      dur = d
+    }
+    chunkStarts.push(at)
+    // น้ำหนักเวลา = ตัวอักษร / อัตราพูด + ช่วงหยุดระหว่างช็อต; ช็อตไม่มีเสียงได้ 0.8 วินาที
+    const speaking = shots.filter((x) => x.chars > 0)
+    const gaps = Math.max(0, speaking.length - 1) * (FLOW_PAUSE_MS / 1000)
+    const w = shots.map((x) => (x.chars > 0 ? x.chars / CHARS_PER_SEC : l.request ? 0 : 0.8))
+    const silent = l.request ? 0 : w.reduce((a, b) => a + b, 0)
+    const scale = l.request ? Math.max(0.01, dur - gaps) / Math.max(0.01, w.reduce((a, b) => a + b, 0)) : 1
+    let t = at
+    shots.forEach((x, i) => {
+      starts[x.id] = t
+      t += w[i] * scale + (x.chars > 0 && i < shots.length - 1 ? FLOW_PAUSE_MS / 1000 : 0)
+    })
+    at += (l.request ? dur : silent) + NARRATION_GAP
+  }
+  return { starts, chunkStarts, total: Math.max(0, at - NARRATION_GAP) }
+}
+
+/** ปรับไทม์ไลน์ให้ภาพตามเสียงบรรยายต่อเนื่อง: ช็อตเริ่มพร้อมประโยค ไม่มีช่องว่างเงียบ ช็อตแรกเริ่มที่ 0 วินาที */
+export function applyNarrationTiming(p: Production, plan: NarrationPlan): Production {
+  const MIN = 1
+  const raw = p.timeline.map((t, i) => (i === 0 ? 0 : Math.max(0, LEAD + (plan.starts[t.id] ?? 0) - 0.05)))
+  for (let i = 1; i < raw.length; i++) raw[i] = Math.max(raw[i], raw[i - 1] + MIN) // กันช็อตสั้นเกินจนกระพริบ
+  const end = Math.max(raw[raw.length - 1] + MIN, LEAD + plan.total + TAIL + 0.35)
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  const timeline = p.timeline.map((t, i) => {
+    const start = r2(raw[i])
+    const stop = r2(i + 1 < raw.length ? raw[i + 1] : end)
+    return { ...t, start, end: stop, sec: r2(stop - start) }
+  })
+  const byId = new Map(timeline.map((t) => [t.id, t]))
+  const scenes = p.scenes.map((sc) => ({ ...sc, start: byId.get(sc.shots[0])!.start, end: byId.get(sc.shots[sc.shots.length - 1])!.end }))
+  return { ...p, meta: { ...p.meta, duration: timeline.length ? timeline[timeline.length - 1].end : p.meta.duration }, timeline, scenes }
 }
 
 // ───────────── จัดเวลาใหม่ตามความยาวเสียงจริง ─────────────
