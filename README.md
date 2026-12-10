@@ -80,3 +80,89 @@ src/
 Production JSON (`noar.production/1`): `meta`, `characters`, `scenes`, `timeline` (start/end วินาที), `story`
 (ใช้เป็น `story.json` ของ paper-story-pack ได้) และ `plan` (ต้นฉบับที่ใช้แก้ไข)
 เวลาใน timeline เป็นแผน เมื่อมีเสียงพากย์จริงต้องจับเวลาใหม่
+
+## Phase 3 — 2D Animation Preview
+
+หน้า Movie Studio เล่นหนังจาก Production JSON บน canvas 720×1280, 24 FPS (ไม่เรียก AI)
+
+- `public/engine/` เอนจินและ asset จาก paper-story-pack (ฟอนต์ใช้สัญญาอนุญาต OFL)
+- `src/engine/adapter.ts` แปลง Production เป็นท่าทาง สีหน้า การเดินเข้าฉาก และจุดเปลี่ยนฉาก
+- `src/components/MoviePreview.tsx` ตัวเล่น
+- ร่างหนังและตำแหน่งที่ดูค้างบันทึกในเบราว์เซอร์ ส่วนการบันทึกลง D1 ยังต้องกด "บันทึกโปรเจกต์"
+
+## Phase 4 — Noar AI Voice & Sound Engine
+
+เสียงพากย์ภาษาไทยหลายตัวละคร + ดนตรี + เสียงประกอบ ซิงก์กับ Timeline ใน Movie Studio
+**ไม่แก้ Production JSON Schema** (`noar.production/1` เหมือนเดิม) และ **ยังไม่มี Video Export**
+
+### สถาปัตยกรรม
+
+```
+Production JSON (timeline.say / speaker / mood)
+   │  shared/audio.ts: buildScript → บทพูดต่อช็อต + เลือกเสียง + แปลง mood/น้ำเสียง/จังหวะ เป็น Prosody
+   ▼
+หน้าเว็บ ──POST /api/voice/lookup──▶ D1 audio_assets (cache hit? ไม่เรียก AI ไม่เสียโควตา)
+   │ ไม่พบ
+   └──POST /api/voice/synthesize──▶ server/tts/* (Provider Adapter) ──▶ Azure | Google | ElevenLabs
+                                         │ ผลลัพธ์
+                                         ├─ R2 (AUDIO)  voice/<hash>
+                                         └─ D1 audio_assets (hash, duration, provider, voice, ข้อความ, hits)
+   ◀──GET /api/voice/audio/:hash── สตรีมจาก R2 → Web Audio (src/audio/engine.ts)
+```
+
+- **Cache key** = SHA-256 ของ (ผู้ให้บริการ + เสียง + ข้อความ + rate/pitch/energy/pause ที่คำนวณแล้ว + `AUDIO_VERSION`)
+  แก้ข้อความหรือน้ำเสียงบรรทัดไหน สร้างใหม่เฉพาะบรรทัดนั้น บรรทัดที่เหมือนกัน (แม้ต่างโปรเจกต์) ใช้ไฟล์เดียวกัน
+  ถ้าปรับตารางน้ำเสียง/Adapter ให้เสียงเปลี่ยน ให้เพิ่ม `AUDIO_VERSION` ใน `shared/audio.ts`
+- **Secret อยู่ฝั่ง Backend เท่านั้น** (`env` ของ Pages Functions) หน้าเว็บส่งแค่รหัสเข้าสตูดิโอ; `/api/voice/config` บอกเพียงว่า Provider ไหน "พร้อม/ไม่พร้อม"
+  ข้อความ error จาก Provider ถูกย่อและไม่ส่งเนื้อหาดิบ/คีย์กลับไป
+- **Provider Adapter** (`server/tts/`): ไฟล์ละผู้ให้บริการ ใช้สัญญาเดียวกัน (`missing()` + `synthesize()`)
+  เสียงอ้างด้วยรูป `provider:voice` เช่น `azure:th-TH-NiwatNeural` จึงเลือกต่างผู้ให้บริการต่อตัวละครได้ และเปลี่ยนผู้ให้บริการโดยไม่แตะ Production
+  เพิ่มผู้ให้บริการใหม่ = เพิ่มไฟล์ใน `server/tts/` + ลงทะเบียนใน `server/tts/index.ts` + เพิ่มชื่อใน `PROVIDER_IDS`
+- **ล้มได้โดยภาพไม่พัง**: เสียงทุกส่วนแยกจากตัวเล่นภาพ (ตัวเล่นรับ `audio` แบบไม่บังคับ และครอบด้วย try/catch)
+  Provider ล่ม/ไม่มีคีย์/โควตาหมด/R2 ไม่ได้ผูก → แสดงข้อความในแผงเสียงและหยุดสร้างต่อ แต่ภาพ ดนตรี และเสียงประกอบยังเล่นได้
+  แผงเสียงมี Error Boundary ของตัวเอง
+
+### อารมณ์ น้ำเสียง จังหวะ
+- `mood` ของแต่ละช็อต (15 แบบ) → ความเร็ว/ระดับเสียง/ความเข้มอารมณ์ × **น้ำเสียง** (เรียบ, สารคดี, สนุกสดใส, ดราม่า) × **จังหวะ** (ช้า/ปกติ/เร็ว)
+  ผู้บรรยายแสดงอารมณ์น้อยกว่าตัวละคร; เครื่องหมาย `|` ในบทกลายเป็นช่วงหยุดพัก
+- แต่ละผู้ให้บริการแปลงค่ากลางเป็นของตัวเอง: Azure = SSML `prosody` + `break` (เสียงไทยของ Azure ไม่รองรับ style) ·
+  Google = `speakingRate`/`pitch` · ElevenLabs = `stability`/`style`/`speed`
+- เร่งจังหวะอัตโนมัติ (ไม่เกิน 25%) ให้พูดทันช็อต ปิดได้
+
+### ซิงก์กับ Timeline
+- เสียงเริ่มที่ `shot.start + 0.25 วินาที` ตัวเล่นภาพ **ใช้นาฬิกาเสียงเป็นตัวตั้ง** ขณะเล่น (ที่ 1x) กัน drift; seek/หยุด/เล่นต่อกลางประโยคแม่นยำ
+- ความเร็ว 0.5x/1.5x/2x: ภาพเล่นเงียบ (กันเสียงเพี้ยนระดับเสียง)
+- ถ้าเสียงยาวกว่าช่องช็อต จะขึ้นป้าย "เกินเวลา" และเปิด **ขยายช็อตตามความยาวเสียงจริง** ได้ (เฉพาะพรีวิว สร้าง timeline ใหม่ในเครื่อง ไม่แก้ Production ที่บันทึก)
+
+### ดนตรีและเสียงประกอบ
+สังเคราะห์สดด้วย Web Audio (ไม่มีไฟล์เสียง ไม่มีลิขสิทธิ์ ไม่มีต้นทุน): ดนตรี 7 อารมณ์ (เลือกอัตโนมัติตามอารมณ์ของแต่ละ Scene หรือเลือกเอง),
+SFX (whoosh ตอนตัดฉาก, pop ตอนตัวละครเข้า, hit/sparkle ตามอารมณ์, ระฆังที่วัด), เสียงบรรยากาศตามฉาก (นก จิ้งหรีด น้ำ ลม อวกาศ ห้องทดลอง)
+ดนตรีลดเสียงอัตโนมัติขณะมีเสียงพูด แผนทั้งหมดคำนวณจาก Production (`planMusic`, `planSfx`) จึงตรงกับ Scene เสมอ
+
+### ตั้งค่า (ครั้งเดียว)
+1. สร้าง R2 bucket **ก่อน** push (ไม่งั้น deploy ไม่ผ่านเพราะ binding ใน `wrangler.toml`): `npx wrangler r2 bucket create paper-story-studio-audio`
+2. ใส่ Secret ของผู้ให้บริการอย่างน้อยหนึ่งราย (Dashboard → Pages → Settings → Variables and Secrets หรือ CLI):
+   ```bash
+   # Azure (ค่าเริ่มต้นแนะนำ: เสียงไทยธรรมชาติ ควบคุมจังหวะ/ระดับเสียงได้ละเอียด) — region ตั้งใน wrangler.toml แล้ว
+   npx wrangler pages secret put AZURE_SPEECH_KEY
+   # หรือ Google Cloud TTS
+   npx wrangler pages secret put GOOGLE_TTS_API_KEY
+   # หรือ ElevenLabs (เสียงจากไลบรารีของคุณใส่ผ่านตัวแปร ELEVENLABS_VOICES)
+   npx wrangler pages secret put ELEVENLABS_API_KEY
+   ```
+3. (ไม่บังคับ) `TTS_PROVIDER`, `TTS_DAILY_CHARS` ใน `wrangler.toml`
+4. ตาราง D1 (`audio_assets`, `audio_projects`, `tts_usage`) สร้างอัตโนมัติเมื่อเรียก API ครั้งแรก เหมือนตารางเดิม
+
+ทดสอบ UI โดยไม่เสียเงิน: ใส่ `TTS_ALLOW_MOCK=1` ใน `.dev.vars` (ดู `.dev.vars.example`) จะมีผู้ให้บริการ "ทดสอบ" ที่ส่งเสียงบี๊บความยาวตามบทพูด
+
+### ทดสอบ
+```bash
+npm run test:audio     # ตรรกะบท/น้ำเสียง/hash/จัดเวลา + Backend (SQLite จริงแทน D1, R2 จำลอง) + ตัวเล่นเสียง (AudioContext จำลอง)
+npx tsx scripts/test-director.ts
+```
+ครอบคลุม: cache hit ไม่เรียก Provider ซ้ำ, โควตารายวัน, คืนโควตาเมื่อ Provider ล้ม, Secret ไม่รั่วใน response, Production ไม่ถูกแก้, seek กลางประโยค, เสียงล้มแล้วภาพไม่พัง
+
+### ข้อจำกัดที่ควรรู้
+- รหัสเสียงของแต่ละผู้ให้บริการเปลี่ยนได้ตามเวลา ถ้าเสียงในรายการใช้ไม่ได้จะขึ้น error `tts_rejected` — ใส่รหัสเสียงเองได้ในช่อง "พิมพ์รหัสเสียงเอง"
+- ความยาวเสียงฝั่ง Backend ประมาณจาก bitrate (ตัวเล่นฝั่งเว็บใช้ความยาวจริงหลังถอดรหัส)
+- ไฟล์เสียงใน R2 ไม่ถูกลบเมื่อลบโปรเจกต์ (ใช้ร่วมกันข้ามโปรเจกต์) ตั้ง Lifecycle rule ของ R2 หรือเคลียร์ตาม `last_used` ใน `audio_assets` ได้

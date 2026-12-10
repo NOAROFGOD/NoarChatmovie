@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:audio": "tsx scripts/test-audio.ts && tsx scripts/test-engine.ts"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",
