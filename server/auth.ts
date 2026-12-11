@@ -25,7 +25,7 @@ export async function ensureAuthSchema(db: DB) {
     'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, ref TEXT NOT NULL, expires INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, t TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, level TEXT NOT NULL, target TEXT NOT NULL)',
   ]) await db.prepare(q).run()
-  for (const col of ['hint', 'note', 'created', 'activated'])
+  for (const col of ['hint', 'note', 'created', 'activated', 'enc'])
     try { await db.prepare(`ALTER TABLE keys ADD COLUMN ${col} TEXT`).run() } catch { /* มีคอลัมน์แล้ว */ }
 }
 
