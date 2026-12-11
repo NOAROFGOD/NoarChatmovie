@@ -77,6 +77,15 @@ const stmt = (q: string, v: any[] = []): any => ({
 })
 const calls: { model: string; input: any }[] = []
 let creatorReply: (input: any) => string = () => '{}'
+let visualReply: (input: any) => string = (input) => {
+  const prompt = input.messages[1].content
+  const m = prompt.match(/จัดภาพช็อต (\d+)-(\d+)/)
+  const from = Number(m?.[1] ?? 1), to = Number(m?.[2] ?? 1)
+  return JSON.stringify({ shots: Array.from({ length: to - from + 1 }, (_, i) => {
+    const n = from + i
+    return { n, bg: Math.floor((n - 1) / 2) % 2 ? 'river_night' : 'village_night', items: ['boy'], view: ['wide','mid','close','face'][n % 4], cam: ['still','push','pull','left','right','drift'][n % 6], mood: 'wonder', move: 'none', key: 'ดวงจันทร์', intent: `ภาพ ${n}` }
+  }) })
+}
 let assistantReply: (input: any) => string = () => '{}'
 let questionReply = '{"questions":[{"q":"ตัวเอกเป็นใคร","options":["เด็ก","ผู้ใหญ่"]},{"q":"จบแบบไหน","options":["หักมุม","ซึ้ง"]}]}'
 const env: any = {
@@ -89,7 +98,7 @@ const env: any = {
       if (input.response_format?.json_schema?.name === 'questions')
         return { choices: [{ message: { content: questionReply } }], usage: { prompt_tokens: 300, completion_tokens: 120 } }
       if (model === MODEL) {
-        const body = creatorReply(input)
+        const body = input.response_format?.json_schema?.name === 'visual' ? visualReply(input) : creatorReply(input)
         const sse = body.match(/[\s\S]{1,80}/g)!.map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join('')
           + `data: ${JSON.stringify({ usage: { prompt_tokens: 4000, completion_tokens: 3000 } })}\n\ndata: [DONE]\n\n`
         return new Response(sse).body
@@ -134,7 +143,8 @@ assistantReply = (input) => {
 }
 const u = (await gen({ source: 'user', script, genre: 'legend', topic: '' })).done
 assert.ok(u, 'สร้างโหมดบทผู้ใช้ไม่สำเร็จ')
-assert.deepEqual(calls.map((c) => c.model), [MODEL, ASSISTANT_MODEL]) // Gemma เป็น Creator, GLM ผู้ช่วย
+assert.ok(calls.filter((c) => c.model === MODEL).length >= 2) // Gemma Creator + ผู้กำกับภาพหลายชุด
+assert.equal(calls.at(-1)!.model, ASSISTANT_MODEL) // GLM ผู้ช่วยเมื่อพบปัญหาภาพ
 const up = u.production
 assert.equal(up.meta.source, 'user')
 assert.deepEqual(up.timeline.map((t: any) => t.say), segs.map((s) => s.say))
@@ -152,7 +162,7 @@ assert.ok(up.timeline.every((t: any) => !t.card)) // ไม่เพิ่มข
 assert.ok(up.meta.duration >= 10 && up.meta.duration !== 120) // ความยาวตามบทจริง
 assert.equal(up.timeline.at(-1).end, up.meta.duration)
 assert.ok(up.meta.neurons.spent <= GENERATE_BUDGET)
-assert.equal(up.meta.neurons.steps.length, 2)
+assert.ok(up.meta.neurons.steps.length >= 3)
 console.log(`USER SCRIPT: ${up.timeline.length} ช็อต ${up.meta.duration} วิ ใช้ ${up.meta.neurons.spent} Neurons`)
 
 // บันทึกการแก้ไขซ้ำ (PUT) ไม่ทำให้ผู้พูด/ความยาว/ค่าใช้จ่ายหาย
