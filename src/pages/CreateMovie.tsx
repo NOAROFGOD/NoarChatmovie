@@ -115,8 +115,11 @@ export default function CreateMovie() {
 
   const total = mode === 'user' ? parsed?.segs.length || 1 : 28
   const shots = progress.shots ?? 0
-  const pct = progress.stage === 'assistant' ? 90 : shots ? Math.min(85, 10 + (shots / total) * 75) : 5
-  const label = progress.stage === 'assistant'
+  const visuals = progress.visuals ?? 0
+  const pct = progress.stage === 'assistant' ? 92 : progress.stage === 'visual' ? Math.min(90, 55 + (visuals / total) * 35) : shots ? Math.min(85, 10 + (shots / total) * 75) : 5
+  const label = progress.stage === 'visual'
+    ? `ผู้กำกับภาพกำลังจัดฉากและมุมกล้อง ${visuals} จาก ${total} ช็อต`
+    : progress.stage === 'assistant'
     ? 'ผู้ช่วยผู้กำกับ (GLM) กำลังเกลามุมกล้องและแสง'
     : !shots
       ? (mode === 'user' ? 'Gemma กำลังอ่านบทของคุณ' : 'Gemma กำลังวางโครงเรื่อง')
