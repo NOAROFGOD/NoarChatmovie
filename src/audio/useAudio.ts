@@ -52,6 +52,10 @@ export function useAudio(base: Production | null, projectId: string | undefined)
   // ตั้งค่า: จำในเครื่อง + โหลดจาก D1 เมื่อเปลี่ยนโปรเจกต์
   useEffect(() => {
     const local = restore(projectId)
+    // โปรเจกต์ใหม่ที่มีบทตัวละคร (โหมด USER SCRIPT) เริ่มด้วยการพากย์ทีละช็อตหลายเสียง แทนผู้บรรยายคนเดียว
+    let fresh = true
+    try { fresh = localStorage.getItem(keyOf(projectId)) === null } catch { /* ถือว่าใหม่ */ }
+    if (fresh && base?.timeline.some((t) => t.speaker && t.speaker !== 'narrator')) local.narration = false
     let fav = ''
     try { fav = localStorage.getItem('noar.narratorVoice') ?? '' } catch { /* ใช้อัตโนมัติ */ }
     if (fav && !local.cast.narrator?.voice) local.cast = { ...local.cast, narrator: { voice: fav, pitch: local.cast.narrator?.pitch ?? 0 } }
