@@ -61,7 +61,8 @@ assert.throws(() => splitScript(ping), /ยาวเกินไป/)
 assert.throws(() => parseRequest({ source: 'user', script: 'สั้นไป' }), /บทต้องยาว/)
 
 // ── คำถาม ──
-assert.equal(normalizeQuestions({ questions: [{ q: 'ข้อเดียว', options: [] }] }), DEFAULT_QUESTIONS)
+assert.equal(normalizeQuestions({ questions: [] }).length, 0) // ข้อมูลพอ = ไม่ถาม
+assert.equal(normalizeQuestions({ questions: [{ q: 'ข้อเดียว', options: [] }] }).length, 1) // ถามเท่าที่จำเป็น ไม่เติมให้ครบ
 const qs = normalizeQuestions({ questions: [{ q: 'ใครเป็นตัวเอก', options: ['เด็ก', 'เด็ก', 'ยาย'] }, { q: 'จบแบบไหน', options: ['หักมุม'] }] })
 assert.deepEqual(qs[0].options, ['เด็ก', 'ยาย'])
 assert.equal(answersToBrief(qs, ['เด็ก', '']), 'ใครเป็นตัวเอก: เด็ก')
