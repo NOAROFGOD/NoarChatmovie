@@ -82,6 +82,11 @@ export default function CreateMovie() {
     setError('')
     try {
       const r = await askQuestions({ ...base, topic: topic.trim(), brief: extra.trim() })
+      if (!r.questions.length) { // ข้อมูลพอแล้ว ไม่ต้องถาม เริ่มสร้างเลย
+        setAsking(false)
+        run({ ...base, topic: topic.trim(), brief: extra.trim() })
+        return
+      }
       setQuestions(r.questions)
       setAnswers(r.questions.map(() => ''))
     } catch (e) {
