@@ -1,4 +1,4 @@
-// ทดสอบ GLM -> Gemma -> Validation -> บันทึก ด้วย AI จำลอง (ไม่เสีย Neurons): npx tsx scripts/test-director.ts
+// ทดสอบ Gemma (Creator) -> GLM (ผู้ช่วย) -> Validation -> บันทึก ด้วย AI จำลอง (ไม่เสีย Neurons): npx tsx scripts/test-director.ts
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -79,20 +79,20 @@ assert.deepEqual(called, [MODEL, ASSISTANT_MODEL])
 assert.equal(done.saved, true)
 assert.equal(p.timeline.length, 28)
 assert.equal(p.timeline.at(-1).end, 120)
-assert.deepEqual(p.timeline.map((t: any) => t.say), says) // Gemma แก้บทไม่ได้
+assert.deepEqual(p.timeline.map((t: any) => t.say), says) // ผู้ช่วย GLM แก้บทไม่ได้
 assert.equal(p.meta.assistantModel, ASSISTANT_MODEL)
 assert.equal(p.timeline[0].view, 'wide')
 assert.equal(p.timeline[0].lighting, 'แสงดาวสีเย็น')
 writeFileSync(process.env.OUT ?? 'production.sample.json', JSON.stringify(p))
 
-assistant = new Error('capacity') // Gemma ล่ม: ยังได้บทของ GLM
+assistant = new Error('capacity') // GLM ผู้ช่วยล่ม: ยังได้บทของ Gemma
 const fallback = (await run()).done
 assert.equal(fallback.production.timeline[0].view, 'mid')
 assert.ok(fallback.warnings.some((w: string) => w.includes('ผู้ช่วยผู้กำกับ')))
 assistant = 'not json'
 assert.ok((await run()).done)
 called.length = 0
-creator = '{"shots":[tru' // บทเสีย: ไม่เรียก Gemma
+creator = '{"shots":[tru' // บทเสีย: ไม่เรียก GLM
 assert.ok((await run()).error)
 assert.deepEqual(called, [MODEL])
 
