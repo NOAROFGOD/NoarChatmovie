@@ -16,7 +16,14 @@ export const onRequestGet = guard(async ({ params }, db) => {
 export const onRequestPut = guard(async ({ params, request }, db) => {
   const id = validId(params.id)
   const body = (await readJson(request)) as { meta?: unknown; plan?: unknown }
-  const { production, warnings } = buildProduction(body?.plan, parseRequest(body?.meta), 4)
+  const req = parseRequest(body?.meta)
+  const { production, warnings } = buildProduction(body?.plan, req, req.source === 'user' ? 1 : 4)
+  // ค่าใช้จ่าย AI ของเรื่องมาจากเซิร์ฟเวอร์เท่านั้น (ไม่เชื่อค่าจาก client) — คงของเดิมไว้
+  const old = await db.prepare('SELECT data FROM projects WHERE id=?').bind(id).first<{ data: string }>()
+  try {
+    const neurons = old && JSON.parse(old.data)?.meta?.neurons
+    if (neurons) production.meta.neurons = neurons
+  } catch { /* ข้อมูลเก่าอ่านไม่ได้ ข้ามไป */ }
   await saveProject(db, id, production)
   return json({ id, production, warnings })
 })
