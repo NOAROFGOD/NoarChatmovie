@@ -46,7 +46,7 @@ export async function call<T>(path: string, method = 'GET', body?: unknown): Pro
 
 export interface ProjectRow { id: string; title: string; genre: string; shots: number; updated: string }
 type Generated = { id: string; saved: boolean; production: Production; warnings: string[] }
-export type GenerateProgress = { shots?: number; stage?: 'assistant' }
+export type GenerateProgress = { shots?: number; visuals?: number; stage?: 'visual' | 'assistant' }
 
 /** ขั้น AI ถามรายละเอียดบท (ถ้าเซิร์ฟเวอร์ใช้ AI ไม่ได้ จะได้คำถามสำรองกลับมาเสมอ) */
 export const askQuestions = (r: DirectorRequest) =>
