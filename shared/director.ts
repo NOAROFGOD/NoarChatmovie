@@ -194,6 +194,125 @@ export const PLAN_SCHEMA = {
   required: ['title', 'hook', 'tone', 'mode', 'ending', 'caption', 'hashtags', 'characters', 'shots'],
 }
 
+// ───────── แบ่งงานโหมด AI CREATOR เป็น 2 ขั้น (เร็วขึ้น คุณภาพเท่าเดิม) ─────────
+// ขั้น 1 "บท": Gemma เขียนทั้งเรื่องรอบเดียว (title/ตัวละคร/ต่อช็อตแค่ sec, scene, say) → ความต่อเนื่องของบทเท่าเดิม
+// ขั้น 2 "ภาพ": Gemma หลายชุดพร้อมกัน แต่ละชุดจัดภาพ 7 ช็อต โดยอ่านบททั้งเรื่อง (bg, items, view, cam, mood, move, key, intent, การ์ด)
+export const VISUAL_BATCHES = 4
+
+export const SCRIPT_STAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: str, hook: str, tone: str, mode: en(MODES), ending: en(ENDINGS), caption: str,
+    hashtags: { type: 'array', items: str, maxItems: 5 },
+    characters: PLAN_SCHEMA.properties.characters,
+    shots: {
+      type: 'array', minItems: MIN_AI_SHOTS, maxItems: MAX_SHOTS,
+      items: { type: 'object', properties: { sec: { type: 'number' }, scene: str, say: str }, required: ['sec', 'scene', 'say'] },
+    },
+  },
+  required: ['title', 'hook', 'tone', 'mode', 'ending', 'caption', 'hashtags', 'characters', 'shots'],
+}
+
+/** ขั้นบท: ใช้กฎชุดเดิมทั้งหมด เพิ่มแค่ข้อจำกัดว่ารอบนี้เขียนอะไรบ้าง */
+export function buildScriptStageMessages(req: DirectorRequest) {
+  const m = buildMessages(req)
+  m[0].content += `\n\nรอบนี้คือขั้นเขียนบท: แต่ละช็อตใส่แค่ sec, scene, say เท่านั้น (ไม่ต้องใส่ bg items view cam mood move key intent การ์ด speaker เพราะผู้กำกับภาพจะจัดให้ในรอบถัดไปโดยอ่านบทของคุณ) ดังนั้น say ต้องบอกเหตุการณ์/สิ่งที่เห็นของช็อตนั้นให้ชัดพอวางภาพได้ ส่วน title, hook, tone, mode, ending, caption, hashtags, characters ให้เลือกและเขียนให้ครบตามกฎเดิม`
+  return m
+}
+
+export const visualSchema = (n: number) => ({
+  type: 'object',
+  properties: {
+    shots: {
+      type: 'array', minItems: n, maxItems: n,
+      items: {
+        type: 'object',
+        properties: {
+          n: { type: 'number' }, bg: en(BGS), items: { type: 'array', items: en(ITEMS), maxItems: 3 },
+          view: en(VIEWS), cam: en(CAMS), mood: en(MOODS), move: en(['none', 'left', 'right']),
+          key: str, intent: str, cardTitle: str, cardLines: { type: 'array', items: str, maxItems: 3 },
+        },
+        required: ['n', 'bg', 'items', 'view', 'cam', 'mood', 'move', 'key', 'intent'],
+      },
+    },
+  },
+  required: ['shots'],
+})
+
+/** แบ่งช็อต 1..total เป็นชุดๆ ละเท่าๆ กัน (from/to นับจาก 1 รวมปลาย) */
+export function visualRanges(total: number, batches = VISUAL_BATCHES) {
+  const size = Math.ceil(total / Math.max(1, Math.min(batches, total)))
+  const out: { from: number; to: number }[] = []
+  for (let f = 1; f <= total; f += size) out.push({ from: f, to: Math.min(total, f + size - 1) })
+  return out
+}
+
+/** ขั้นภาพ: จัดภาพเฉพาะช็อต from..to โดยเห็นบททั้งเรื่องเพื่อให้ฉากต่อเนื่อง */
+export function buildVisualMessages(script: unknown, from: number, to: number, req: DirectorRequest) {
+  const r = isObj(script) ? script : {}
+  const shots = (Array.isArray(r.shots) ? r.shots : []).filter(isObj)
+  const total = shots.length
+  const count = to - from + 1
+  const cast = library.map((c) => `${c.id}=${c.name}`).join(', ')
+  const places = scenes.map((s) => `${s.id}=${s.name}`).join(', ')
+  const chars = (Array.isArray(r.characters) ? r.characters : []).filter(isObj)
+    .map((c) => `${text(c.model, 30)}=${text(c.name, 40)}${text(c.role, 60) ? ` (${text(c.role, 60)})` : ''}`).join(', ') || 'ไม่มี'
+  const cards = Math.max(1, Math.round((7 * count) / total))
+  const walks = Math.max(1, Math.round((9 * count) / total))
+  const list = shots.map((s, i) => ({ n: i + 1, scene: text(s.scene, 60), say: text(s.say, 160) }))
+  return [
+    {
+      role: 'system',
+      content: `คุณคือผู้กำกับภาพหนังการ์ตูนกระดาษตัดแนวตั้ง 9:16 ได้รับ "บทที่เขียนเสร็จแล้ว" ทั้งเรื่อง หน้าที่คือจัดภาพของช็อต ${from} ถึง ${to} เท่านั้น (รวม ${count} ช็อต) ห้ามเขียนหรือแก้บท ตอบ JSON ตาม schema เท่านั้น ใส่ n ให้ตรงเลขช็อต
+- ภาพ (bg, items) ต้องตรงกับสิ่งที่กำลังพูดในช็อตนั้น ไม่ใช่ของประดับ ช็อตในฉาก (scene) เดียวกันใช้ bg เดียวกัน ช่วงเวลา (กลางวัน/กลางคืน) เปลี่ยนเมื่อบทบอกว่าเวลาผ่านไปเท่านั้น
+- items ไม่เกิน 3 ต่อช็อต ใช้รหัสเดียวกับตัวละครของเรื่อง ใช้ตัวละครเดิมตลอดเรื่อง ห้ามสลับรหัสของตัวละครเดิม
+- view/cam สลับให้ไม่ซ้ำกัน ห้าม 3 ช็อตติดใช้ view และ cam เดิม จุดเปลี่ยนอารมณ์ใช้ close/face
+- mood ต้องตรงกับเหตุการณ์ในบท พระสงฆ์ใช้อารมณ์สุภาพเท่านั้น (calm, smile, serene, pray, closed)
+- move = "left" หรือ "right" ให้ตัวละครเดินในช็อต (ในชุดนี้ราว ${walks} ช็อต) นอกนั้น "none" ตัวละครที่เดินทางไปทางเดียวกันให้คงทิศเดิม
+- key = คำสำคัญ 1 คำ คัดมาจาก say ของช็อตนั้นตรงตัว
+- intent = ภาพช็อตนี้ต้องสื่ออะไรของบท วลีไทยสั้นไม่เกิน 40 ตัวอักษร ทุกช็อตต้องมี
+- การ์ดข้อมูลบนจอ (cardTitle, cardLines): ใส่เฉพาะราว ${cards} ช็อตในชุดนี้ (โหมด ${r.mode ?? 'mix'}${r.mode === 'story' ? ' ใส่น้อยลงได้' : ''}) ไม่เกิน 3 บรรทัด บรรทัดละไม่เกิน 24 ตัวอักษร ต้องสรุปสิ่งที่ say ช็อตนั้นพูด ตัวเลขบนการ์ดต้องเป็นตัวเลขที่ say พูดออกมาแล้ว หรือที่ผู้ใช้ให้มาเท่านั้น ช็อตที่มีการ์ดใช้ view wide หรือ mid และ cam still หรือ drift ให้อ่านทัน ช็อตที่ไม่มีการ์ดไม่ต้องใส่ cardTitle/cardLines
+- ช็อตแรกของเรื่องคือฮุก ใช้ภาพที่ชวนสงสัยทันที
+- แนวเรื่อง: ${r.mode ?? 'mix'} / อารมณ์: ${text(r.tone, 60) || 'ตามบท'} / ตอนจบ: ${r.ending ?? 'question'} / ตัวละครของเรื่อง: ${chars}
+items ที่ใช้ได้: ${cast}
+bg ที่ใช้ได้: ${places}`,
+    },
+    {
+      role: 'user',
+      content: `หัวข้อ: ${req.topic}${req.brief ? `\nข้อเท็จจริง/ข้อห้ามจากผู้ใช้: ${req.brief}` : ''}\nบททั้งเรื่อง ${total} ช็อต:\n${JSON.stringify(list)}\n\nจัดภาพช็อต ${from}-${to} ตอนนี้`,
+    },
+  ]
+}
+
+/** ประกอบบท (ขั้น 1) กับภาพ (ขั้น 2) เป็นแผนเดียวกับที่ normalizePlan รับ ภาพชุดไหนล้มจะใช้ค่าเริ่มต้นเฉพาะช็อตนั้น */
+export function mergeStagedPlan(script: unknown, visuals: unknown[]) {
+  const r = isObj(script) ? script : {}
+  const base = (Array.isArray(r.shots) ? r.shots : []).filter(isObj)
+  const byN = new Map<number, Record<string, unknown>>()
+  for (const v of visuals) for (const d of isObj(v) && Array.isArray(v.shots) ? v.shots : []) if (isObj(d)) byN.set(Number(d.n), d)
+  let missing = 0
+  const bgOf = new Map<string, string>() // ฉากเดียวกันต้องใช้ bg เดียวกันแม้มาจากคนละชุด
+  const shots = base.map((s, i) => {
+    const d = byN.get(i + 1)
+    if (!d) missing++
+    const scene = text(s.scene, 60)
+    if (d && BGS.includes(d.bg as string) && scene && !bgOf.has(scene)) bgOf.set(scene, d.bg as string)
+    return {
+      sec: s.sec, scene: s.scene, say: s.say, speaker: 'narrator',
+      ...(d ?? {}),
+      ...(scene && bgOf.has(scene) ? { bg: bgOf.get(scene) } : {}),
+    } as Record<string, unknown>
+  })
+  // ห้าม 3 ช็อตติดใช้ view+cam เดิม (ข้ามรอยต่อของแต่ละชุดที่ไม่เห็นกัน)
+  for (let i = 2; i < shots.length; i++) {
+    const [a, b, c] = [shots[i - 2], shots[i - 1], shots[i]]
+    if (a.view && a.view === b.view && b.view === c.view && a.cam === b.cam && b.cam === c.cam) {
+      c.cam = CAMS[(CAMS.indexOf(c.cam as any) + 1) % CAMS.length]
+    }
+  }
+  return { raw: { ...r, shots }, missing }
+}
+
 /** ข้อความสั่ง Gemma: แก้เฉพาะงานภาพ ห้ามแตะบท */
 export function buildAssistantMessages(plan: Plan) {
   const shots = plan.shots.map((s, i) => ({ n: i + 1, scene: s.scene, say: s.say, intent: s.intent, items: s.items, bg: s.bg, view: s.view, cam: s.cam, mood: s.mood, move: s.move, ...(s.card ? { card: true } : {}) }))
