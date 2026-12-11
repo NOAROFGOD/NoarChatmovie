@@ -33,6 +33,20 @@ export default function StorySetup() {
 
       <SaveBar />
 
+      {draft.production && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-ink-400">
+          {draft.production.meta.source === 'user'
+            ? <Badge tone="iris">USER SCRIPT · บทของคุณ AI ไม่แก้บทพูด</Badge>
+            : <Badge tone="gold">AI CREATOR · Gemma 4 + GLM</Badge>}
+          {draft.production.meta.neurons && (
+            <span>
+              ใช้ AI {draft.production.meta.neurons.spent.toLocaleString()} / {draft.production.meta.neurons.budget.toLocaleString()} Neurons
+              {draft.production.meta.source !== 'user' && ' (+ ขั้นถามรายละเอียด ≤ 60)'}
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <div className="space-y-6">
           <Card className="space-y-5 p-6">
