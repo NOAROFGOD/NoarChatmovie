@@ -1,4 +1,4 @@
-import { buildProduction, type DirectorRequest, type Plan, type Production } from '../shared/director'
+import { buildProduction, type DirectorQuestion, type DirectorRequest, type Plan, type Production } from '../shared/director'
 import type { Draft } from './types'
 
 try { localStorage.removeItem('noar-key') } catch { /* ระบบเก่าเก็บคีย์ไว้ในเครื่อง ลบทิ้ง */ }
@@ -46,7 +46,13 @@ export async function call<T>(path: string, method = 'GET', body?: unknown): Pro
 
 export interface ProjectRow { id: string; title: string; genre: string; shots: number; updated: string }
 type Generated = { id: string; saved: boolean; production: Production; warnings: string[] }
-export async function generate(r: DirectorRequest, onShots: (n: number) => void): Promise<Generated> {
+export type GenerateProgress = { shots?: number; stage?: 'assistant' }
+
+/** ขั้น AI ถามรายละเอียดบท (ถ้าเซิร์ฟเวอร์ใช้ AI ไม่ได้ จะได้คำถามสำรองกลับมาเสมอ) */
+export const askQuestions = (r: DirectorRequest) =>
+  call<{ questions: DirectorQuestion[]; fallback: boolean }>('/api/questions', 'POST', r)
+
+export async function generate(r: DirectorRequest, onProgress: (p: GenerateProgress) => void): Promise<Generated> {
   const lost = 'การเชื่อมต่อหลุดหรือหมดเวลา ตรวจ My Movies ก่อนกดสร้างซ้ำ'
   let res: Response
   try {
@@ -78,7 +84,7 @@ export async function generate(r: DirectorRequest, onShots: (n: number) => void)
       const m = JSON.parse(line)
       if (m.error) throw new ApiError(m.error, 'ai_failed')
       if (m.done) return m.done
-      onShots(m.shots)
+      onProgress(m)
     }
   }
 }
