@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react'
 import { call } from '../api'
 import { NOTICE_ICON, useSession } from './LoginGate'
 import { Modal } from './Modal'
-import { Badge, Button, Card, Field } from './ui'
+import { Badge, Button, Card, Field, Segmented } from './ui'
+import UsagePanel from './UsagePanel'
 
-type Row = { id: string; name: string; plan: string; quota: number; expires: string | null; banned: number; hint: string | null; note: string | null; created: string | null; activated: string | null }
+type Row = {
+  id: string; name: string; plan: string; quota: number; expires: string | null; banned: number; hint: string | null; note: string | null; created: string | null; activated: string | null
+  copyable?: number; neurons30?: number; stories30?: number; aiToday?: number; ttsToday?: number
+}
 type Sent = { id: string; t: string; title: string; text: string; level: keyof typeof NOTICE_ICON; target: string }
 type Data = { users: Row[]; notices: Sent[]; today: string }
 
@@ -36,6 +40,9 @@ export default function AdminPanel() {
   const [made, setMade] = useState<{ key: string; expires: string | null } | null>(null)
   const [copied, setCopied] = useState(false)
   const [doomed, setDoomed] = useState<Row | null>(null)
+  const [view, setView] = useState<'users' | 'usage'>('users')
+  const [copiedId, setCopiedId] = useState('')
+  const [shown, setShown] = useState<{ name: string; key: string } | null>(null) // สำรองเมื่อเบราว์เซอร์ไม่ยอมคัดลอกอัตโนมัติ
 
   const load = () => call<Data>('/api/admin').then(setData).catch((e) => setMsg(e.message))
   useEffect(() => { load() }, [])
@@ -60,6 +67,25 @@ export default function AdminPanel() {
     const r = await send<{ key: string; expires: string | null }>({ action: 'create', ...f }, 'สร้างคีย์แล้ว')
     if (r) { setMade(r); setCopied(false); setF(blank) }
   }
+  // คัดลอกคีย์ที่สร้างไปแล้ว: ขอคีย์เต็มจากเซิร์ฟเวอร์ (ถอดรหัสตอนกด ไม่ส่งมากับรายการ)
+  const copyKey = async (r: Row) => {
+    setBusy(true)
+    try {
+      const { key } = await call<{ key: string }>('/api/admin', 'POST', { action: 'reveal', id: r.id })
+      try {
+        await navigator.clipboard.writeText(key)
+        setCopiedId(r.id)
+        setTimeout(() => setCopiedId((x) => (x === r.id ? '' : x)), 2000)
+      } catch {
+        setShown({ name: r.name, key }) // iOS บางรุ่นไม่ให้คัดลอกหลังรอเซิร์ฟเวอร์ → เปิดให้กดคัดลอกเอง
+        setCopied(false)
+      }
+    } catch (e) {
+      setMsg((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   const post = async () => {
     if (await send({ action: 'notice', ...n }, 'ส่งแจ้งเตือนแล้ว')) { setN({ ...n, title: '', text: '' }); refresh() }
   }
@@ -72,6 +98,8 @@ export default function AdminPanel() {
 
   return (
     <div className="space-y-5">
+      <Segmented value={view} onChange={setView} options={[{ value: 'users', label: 'ผู้ใช้และคีย์' }, { value: 'usage', label: 'การใช้งาน AI / Neurons' }]} />
+      {view === 'usage' ? <UsagePanel /> : <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map(([label, key, color]) => (
           <Card key={key} className="p-4" onClick={() => setFilter(key)}>
@@ -116,7 +144,12 @@ export default function AdminPanel() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="break-words font-semibold text-white">{r.name}</div>
-                  <div className="font-mono text-sm text-ink-300">{r.hint ?? 'คีย์รุ่นเก่า'}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm text-ink-300">{r.hint ?? 'คีย์รุ่นเก่า'}</span>
+                    {r.copyable
+                      ? <button type="button" disabled={busy} onClick={() => copyKey(r)} className="rounded-md border border-ink-600 px-2 py-0.5 text-xs text-gold-300 hover:border-gold-400/60 disabled:opacity-50">{copiedId === r.id ? '✓ คัดลอกแล้ว' : 'คัดลอกคีย์'}</button>
+                      : <span className="text-[11px] text-ink-500" title="คีย์ที่สร้างก่อนเวอร์ชันนี้ระบบเก็บไว้แค่ hash">คัดลอกไม่ได้ (คีย์รุ่นก่อน)</span>}
+                  </div>
                 </div>
                 <Badge tone={r.banned || (left !== null && left < 0) ? 'red' : left !== null && left <= 3 ? 'gold' : 'green'}>
                   {r.banned ? 'ระงับ' : left === null ? 'ตลอดชีพ' : left < 0 ? 'หมดอายุ' : left === 0 ? 'หมดวันนี้' : `เหลือ ${left} วัน`}
@@ -124,6 +157,9 @@ export default function AdminPanel() {
               </div>
               <p className="text-xs text-ink-400">
                 {r.plan === 'plus' ? `Plus+ ${r.quota}/วัน` : 'Free'} · ถึง {r.expires ? thaiDate(r.expires) : 'ตลอดชีพ'} · สร้าง {thaiDate(r.created)} · {r.activated ? `เริ่มใช้ ${thaiDate(r.activated)}` : 'ยังไม่เคยล็อกอิน'}{r.note ? ` · ${r.note}` : ''}
+              </p>
+              <p className="text-xs text-ink-300">
+                AI 30 วัน: <b className="text-white">{(r.neurons30 ?? 0).toLocaleString('th-TH', { maximumFractionDigits: 1 })}</b> Neurons · {r.stories30 ?? 0} เรื่อง · วันนี้สร้าง {r.aiToday ?? 0} ครั้ง · เสียง {(r.ttsToday ?? 0).toLocaleString()} ตัวอักษร
               </p>
               <div className="flex flex-wrap gap-2">
                 {r.expires && (
@@ -181,9 +217,20 @@ export default function AdminPanel() {
         ))}
       </Card>
 
+      </>}
+
+      {shown && (
+        <Modal title={`คีย์ของ ${shown.name}`} onClose={() => setShown(null)}>
+          <div className="select-all break-all rounded-xl border border-dashed border-ink-300/60 p-3 font-mono text-lg text-white">{shown.key}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button onClick={() => navigator.clipboard.writeText(shown.key).then(() => setCopied(true)).catch(() => {})}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอก'}</Button>
+            <Button variant="primary" onClick={() => setShown(null)}>ปิด</Button>
+          </div>
+        </Modal>
+      )}
       {made && (
         <Modal title="สร้างคีย์สำเร็จ" onClose={() => setMade(null)}>
-          <p className="text-sm text-ink-300">คัดลอกตอนนี้ คีย์เต็มแสดงครั้งเดียว<br />{made.expires ? `ใช้ได้ถึง ${thaiDate(made.expires)}` : 'ใช้ได้ตลอดชีพ'}</p>
+          <p className="text-sm text-ink-300">คัดลอกได้เลย หรือกด "คัดลอกคีย์" ในรายการผู้ใช้ภายหลัง<br />{made.expires ? `ใช้ได้ถึง ${thaiDate(made.expires)}` : 'ใช้ได้ตลอดชีพ'}</p>
           <div className="select-all break-all rounded-xl border border-dashed border-ink-300/60 p-3 font-mono text-lg text-white">{made.key}</div>
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={() => navigator.clipboard.writeText(made.key).then(() => setCopied(true)).catch(() => {})}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอก'}</Button>
