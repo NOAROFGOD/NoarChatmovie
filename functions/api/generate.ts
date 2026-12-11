@@ -1,7 +1,8 @@
 import {
-  ASSISTANT_MAX_TOKENS, ASSISTANT_MODEL, DirectorError, MAX_TOKENS, MIN_AI_SHOTS, MODEL, PLAN_SCHEMA,
-  assertScriptIntact, buildAssistantMessages, buildMessages, buildProduction, buildScriptMessages, mergeScriptPlan,
-  normalizePlan, parseRequest, readAiResponse, scriptSchema, splitScript,
+  ASSISTANT_MAX_TOKENS, ASSISTANT_MODEL, DirectorError, MAX_TOKENS, MIN_AI_SHOTS, MODEL,
+  SCRIPT_STAGE_SCHEMA, assertScriptIntact, buildAssistantMessages, buildProduction, buildScriptMessages, buildScriptStageMessages,
+  buildVisualMessages, mergeScriptPlan, mergeStagedPlan, normalizePlan, parseRequest, readAiResponse, scriptSchema, splitScript,
+  visualRanges, visualSchema,
 } from '../../shared/director'
 import { Budget, GENERATE_BUDGET, allot, messagesChars } from '../../shared/budget'
 import { consume, today } from '../../server/auth'
@@ -13,6 +14,10 @@ import { logAi } from '../../server/usage'
 //   USER SCRIPT (source = user): บทผู้ใช้ถูกตัดเป็นช่วงด้วยโค้ด Gemma จัดฉาก/ตัวละคร/กล้อง/อารมณ์ อ้างด้วยเลขช่วง ห้ามแตะบท
 // งบรวมต่อเรื่อง ≤ 1,000 Neurons (ขั้นถามรายละเอียด ≤ 60 + ขั้นนี้ ≤ 940) ดู shared/budget.ts
 const CREATOR_SHARE = 0.62 // ส่วนของงบที่ให้ Creator ที่เหลือเป็นของผู้ช่วย
+const SCRIPT_SHARE = 0.35 // AI CREATOR ขั้นเขียนบท: ส่วนของงบ (บทจริงใช้ ~60 Neurons)
+const SCRIPT_MAX_TOKENS = 5000 // บท 36 ช็อต × sec/scene/say ยังไม่ถึงเพดานนี้
+const VISUAL_SHARE = 0.65 // ขั้นจัดภาพ: ส่วนของงบที่เหลือหลังเขียนบท (แบ่งเท่าๆ กันต่อชุด) ที่เหลือเป็นของผู้ช่วย
+const VISUAL_MAX_TOKENS = 2600 // ต่อชุด (7 ช็อต)
 const ASSISTANT_MIN_OUT = 1500 // ถ้างบเหลือให้ผู้ช่วยตอบได้น้อยกว่านี้ ข้ามขั้นผู้ช่วย (บทยังใช้ได้)
 
 export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db) => {
@@ -23,9 +28,9 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
   const segs = userMode ? splitScript(req.script!) : []
 
   const budget = new Budget(GENERATE_BUDGET)
-  const creatorMsgs = userMode ? buildScriptMessages(req, segs) : buildMessages(req)
+  const creatorMsgs = userMode ? buildScriptMessages(req, segs) : buildScriptStageMessages(req)
   const creatorIn = messagesChars(creatorMsgs)
-  const creatorMax = allot(MODEL, budget.total * CREATOR_SHARE, creatorIn, MAX_TOKENS, userMode ? segs.length * 40 : 3000)
+  const creatorMax = allot(MODEL, budget.total * (userMode ? CREATOR_SHARE : SCRIPT_SHARE), creatorIn, userMode ? MAX_TOKENS : SCRIPT_MAX_TOKENS, userMode ? segs.length * 40 : 1500)
   if (!creatorMax) throw new HttpError(413, 'over_budget', 'บทยาวเกินงบ AI ต่อเรื่อง (1,000 Neurons) ลดความยาวบทแล้วลองใหม่')
 
   const refund = await consume(db, user!, request, 'ai')
@@ -43,17 +48,19 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
 
   const work = async () => {
     const warnings: string[] = []
+    const t0 = Date.now()
     try {
-      // ── 1) Gemma 4: Creator ──
+      // ── 1) Gemma 4: Creator (AI CREATOR = เขียนบทรอบเดียว / USER SCRIPT = จัดฉากตามบท) ──
       let result: unknown = await env.AI!.run(MODEL, {
         messages: creatorMsgs,
-        response_format: { type: 'json_schema', json_schema: { name: 'plan', schema: userMode ? scriptSchema(segs.length) : PLAN_SCHEMA } },
+        response_format: { type: 'json_schema', json_schema: { name: 'plan', schema: userMode ? scriptSchema(segs.length) : SCRIPT_STAGE_SCHEMA } },
         chat_template_kwargs: { enable_thinking: false },
         max_completion_tokens: creatorMax,
         max_tokens: creatorMax,
         temperature: userMode ? 0.3 : 0.5,
         stream: true,
       })
+      console.log(`[generate] ${userMode ? 'user' : 'script'} stage started in ${Date.now() - t0}ms`)
       let creatorText = ''
       if (result instanceof ReadableStream) {
         const s = await readStream(result, userMode ? /"n"\s*:/g : /"say"\s*:/g, (shots) => send({ shots }))
@@ -61,6 +68,7 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
         result = { response: s.text, ...(s.usage ? { usage: s.usage } : {}) }
       }
       budget.record(MODEL, creatorIn, result, creatorText || JSON.stringify((result as any)?.response ?? ''), creatorMax)
+      console.log(`[generate] creator done ${Date.now() - t0}ms, spent ${budget.spent}`)
 
       let raw: unknown
       if (userMode) {
@@ -70,7 +78,51 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
         if (merged.missing) warnings.push(`AI จัดภาพได้ ${segs.length - merged.missing}/${segs.length} ช็อต ที่เหลือใช้ค่าเริ่มต้น`)
         raw = merged.raw
       } else {
-        raw = readAiResponse(result)
+        // ── 1b) Gemma 4: ผู้กำกับภาพ หลายชุดพร้อมกัน (อ่านบททั้งเรื่อง จัดภาพชุดละ ~7 ช็อต) ──
+        const script = readAiResponse(result)
+        const total = Array.isArray((script as any)?.shots) ? (script as any).shots.length : 0
+        if (total < MIN_AI_SHOTS) throw new DirectorError('invalid_plan', `ได้เพียง ${total} ช็อต (ต้องอย่างน้อย ${MIN_AI_SHOTS})`)
+        send({ stage: 'visual', visuals: 0 })
+        const ranges = visualRanges(total)
+        const pool = Math.max(0, budget.left * VISUAL_SHARE) / ranges.length
+        const doneBy: number[] = ranges.map(() => 0) // นับช็อตที่จัดแล้วต่อชุด รวมเป็นความคืบหน้า
+        const sum = () => doneBy.reduce((a, b) => a + b, 0)
+        const runs = ranges.map(async ({ from, to }, bi) => {
+          const msgs = buildVisualMessages(script, from, to, req)
+          const inChars = messagesChars(msgs)
+          const max = allot(MODEL, pool, inChars, VISUAL_MAX_TOKENS, (to - from + 1) * 60)
+          if (!max) return { out: null as unknown, spent: null }
+          let r: unknown = await env.AI!.run(MODEL, {
+            messages: msgs,
+            response_format: { type: 'json_schema', json_schema: { name: 'visual', schema: visualSchema(to - from + 1) } },
+            chat_template_kwargs: { enable_thinking: false },
+            max_completion_tokens: max,
+            max_tokens: max,
+            temperature: 0.4,
+            stream: true,
+          })
+          let txt = ''
+          if (r instanceof ReadableStream) {
+            const st = await readStream(r, /"n"\s*:/g, (n) => { doneBy[bi] = Math.min(n, to - from + 1); send({ visuals: sum() }) })
+            txt = st.text
+            r = { response: st.text, ...(st.usage ? { usage: st.usage } : {}) }
+          }
+          doneBy[bi] = to - from + 1
+          send({ visuals: sum() })
+          return { out: r, spent: { inChars, txt, max } }
+        })
+        const settled = await Promise.allSettled(runs)
+        const visuals: unknown[] = []
+        settled.forEach((x, i) => {
+          if (x.status === 'rejected') { console.error('Visual batch', i, x.reason); return }
+          if (!x.value.spent) return
+          budget.record(MODEL, x.value.spent.inChars, x.value.out, x.value.spent.txt, x.value.spent.max)
+          try { visuals.push(readAiResponse(x.value.out)) } catch (e) { console.error('Visual batch parse', i, e) }
+        })
+        const merged = mergeStagedPlan(script, visuals)
+        if (merged.missing) warnings.push(`AI จัดภาพได้ ${total - merged.missing}/${total} ช็อต ที่เหลือใช้ภาพค่าเริ่มต้น`)
+        raw = merged.raw
+        console.log(`[generate] visuals done ${Date.now() - t0}ms, spent ${budget.spent}`)
       }
       const { plan } = normalizePlan(raw, userMode ? 1 : MIN_AI_SHOTS, req.brief, !userMode, req.source) // ตรวจก่อน จะได้ไม่เสีย Neurons กับบทที่ใช้ไม่ได้
 
@@ -117,6 +169,7 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
         warnings.push('บันทึกโปรเจกต์ไม่สำเร็จ ให้กดบันทึกอีกครั้งที่หน้า Story Setup')
       }
       await logAi(db, { user: user!.id, kind: 'story', project: id, source: req.source ?? 'ai', neurons: budget.spent, steps: budget.steps, day: today() })
+      console.log(`[generate] finished ${Date.now() - t0}ms, spent ${budget.spent}`)
       send({ done: { id, saved, production, warnings } })
     } catch (e) {
       console.error('Workers AI', e)
