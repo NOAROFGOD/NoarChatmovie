@@ -1,7 +1,7 @@
 import {
   ASSISTANT_MAX_TOKENS, ASSISTANT_MODEL, DirectorError, MAX_TOKENS, MIN_AI_SHOTS, MODEL,
-  SCRIPT_STAGE_SCHEMA, assertScriptIntact, buildAssistantMessages, buildProduction, buildScriptMessages, buildScriptStageMessages,
-  buildVisualMessages, mergeScriptPlan, mergeStagedPlan, normalizePlan, parseRequest, readAiResponse, scriptSchema, splitScript,
+  REVIEW_ALWAYS, SCRIPT_STAGE_SCHEMA, assertNarrationIntact, assertScriptIntact, buildAssistantMessages, buildProduction, buildScriptMessages, buildScriptStageMessages,
+  buildVisualMessages, mergeScriptPlan, mergeStagedPlan, normalizePlan, parseRequest, readAiResponse, reviewPlan, scriptSchema, splitScript,
   visualRanges, visualSchema,
 } from '../../shared/director'
 import { Budget, GENERATE_BUDGET, allot, messagesChars } from '../../shared/budget'
@@ -127,12 +127,15 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
       const { plan } = normalizePlan(raw, userMode ? 1 : MIN_AI_SHOTS, req.brief, !userMode, req.source) // ตรวจก่อน จะได้ไม่เสีย Neurons กับบทที่ใช้ไม่ได้
 
       // ── 2) GLM: ผู้ช่วยผู้กำกับ (เฉพาะงานภาพ) ภายในงบที่เหลือ ──
+      // เรียกเฉพาะเมื่อโค้ดตรวจพบปัญหางานภาพที่มีนัยสำคัญ (ไม่เรียกทุกครั้ง ประหยัด Neurons และเวลา)
+      const review = reviewPlan(plan)
+      const needReview = REVIEW_ALWAYS || review.visual.length > 0
       let direction: unknown
-      const asMsgs = buildAssistantMessages(plan)
+      const asMsgs = needReview ? buildAssistantMessages(plan) : []
       const asIn = messagesChars(asMsgs)
-      const asMax = allot(ASSISTANT_MODEL, budget.left, asIn, ASSISTANT_MAX_TOKENS, ASSISTANT_MIN_OUT)
-      if (!asMax) warnings.push('งบ AI ไม่พอสำหรับผู้ช่วยผู้กำกับ ใช้ภาพจาก Gemma อย่างเดียว')
-      else {
+      const asMax = needReview ? allot(ASSISTANT_MODEL, budget.left, asIn, ASSISTANT_MAX_TOKENS, ASSISTANT_MIN_OUT) : 0
+      if (needReview && !asMax) warnings.push('งบ AI ไม่พอสำหรับผู้ช่วยผู้กำกับ ใช้ภาพจาก Gemma อย่างเดียว')
+      else if (needReview) {
         send({ stage: 'assistant' })
         try {
           const r = await env.AI!.run(ASSISTANT_MODEL, {
@@ -156,7 +159,10 @@ export const onRequestPost = guard(async ({ request, env, user, waitUntil }, db)
       const production = built.production
       warnings.push(...built.warnings)
       if (userMode) assertScriptIntact(req.script!, production) // ด่านสุดท้าย: บทต้องตรงต้นฉบับ
+      else assertNarrationIntact(plan, production) // AI CREATOR: บทพากย์ต้องไม่เปลี่ยนระหว่างผลิต
+      warnings.push(...review.notes)
       production.meta.neurons = budget.summary()
+      production.meta.quality = { reviewed: needReview && !!asMax, issues: review.visual, notes: review.notes }
 
       const id = crypto.randomUUID()
       let saved = true
