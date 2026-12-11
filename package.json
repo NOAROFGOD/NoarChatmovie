@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:audio": "tsx scripts/test-audio.ts && tsx scripts/test-engine.ts",
-    "test:render": "tsx scripts/test-render.ts"
+    "test:render": "tsx scripts/test-render.ts",
+    "test:director": "tsx scripts/test-director.ts && tsx scripts/test-modes.ts",
+    "test:admin": "tsx scripts/test-auth.ts && tsx scripts/test-admin.ts"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",
